@@ -10,6 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
 </head>
 <body>
   <!-- PANTALLA DE ACCESO / REGISTRO (SAAS AUTH) -->
@@ -405,6 +407,7 @@
           <div class="budget-month-picker">
             <label for="reports-month-input">Mes de análisis:</label>
             <input type="month" id="reports-month-input" />
+            <button type="button" id="download-pdf-btn" class="btn btn-primary btn-sm">📄 Descargar Reporte PDF</button>
           </div>
         </div>
 
@@ -513,6 +516,8 @@
             <div class="btn-row">
               <button type="button" id="export-json-btn" class="btn btn-secondary">⬇ Exportar JSON</button>
               <button type="button" id="export-csv-btn" class="btn btn-secondary">⬇ Exportar CSV / Excel</button>
+              <button type="button" id="open-import-spreadsheet-btn" class="btn btn-primary">⬆ Importar CSV / Excel (Bancos / MMEX)</button>
+              <input type="file" id="import-spreadsheet-file" accept=".csv,.xlsx,.xls" class="hidden" />
             </div>
 
             <hr class="divider" />
@@ -626,6 +631,78 @@
           <button type="submit" class="btn btn-primary">Guardar Categoría</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL IMPORTADOR UNIVERSAL CSV / EXCEL -->
+  <div id="import-spreadsheet-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="import-spreadsheet-modal"></div>
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3>Importar CSV / Excel (Bancos / MMEX)</h3>
+        <button type="button" class="modal-close" data-close-modal="import-spreadsheet-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="field-help" id="import-file-info" style="margin-bottom: 12px;"></p>
+
+        <div class="table-responsive import-preview-wrap">
+          <table class="data-table data-table-compact">
+            <thead id="import-preview-head"></thead>
+            <tbody id="import-preview-body"></tbody>
+          </table>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="map-target-account">Cuenta de Destino</label>
+            <select id="map-target-account" required></select>
+          </div>
+          <div class="form-group">
+            <label for="map-default-status">Estado por Defecto</label>
+            <select id="map-default-status">
+              <option value="reconciled">Conciliado</option>
+              <option value="pending">Pendiente</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="map-col-date">Columna Fecha *</label>
+            <select id="map-col-date"></select>
+          </div>
+          <div class="form-group">
+            <label for="map-col-payee">Columna Beneficiario / Descripción *</label>
+            <select id="map-col-payee"></select>
+          </div>
+          <div class="form-group">
+            <label for="map-col-category">Columna Categoría (Opcional)</label>
+            <select id="map-col-category"></select>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="map-col-amount">Columna Monto Único</label>
+            <select id="map-col-amount"></select>
+          </div>
+          <div class="form-group">
+            <label for="map-col-credit">O Ingreso / Crédito</label>
+            <select id="map-col-credit"></select>
+          </div>
+          <div class="form-group">
+            <label for="map-col-debit">O Gasto / Débito</label>
+            <select id="map-col-debit"></select>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="import-spreadsheet-modal">Cancelar</button>
+          <button type="button" id="confirm-import-spreadsheet-btn" class="btn btn-primary">Confirmar e Importar Movimientos</button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -787,23 +787,66 @@ input:focus, select:focus, textarea:focus {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 780px;
+  min-width: 820px;
+  font-size: 0.85rem;
 }
 
 .data-table th,
 .data-table td {
-  padding: 13px 16px;
+  padding: 10px 12px;
   text-align: left;
   border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
 }
 
 .data-table th {
+  position: relative;
   background-color: rgba(8, 13, 26, 0.6);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.data-table th:first-child,
+.data-table td:first-child {
+  white-space: nowrap;
+  min-width: 105px;
+}
+
+.data-table th:nth-child(3),
+.data-table td:nth-child(3) {
+  min-width: 150px;
+}
+
+.data-table th:nth-child(5),
+.data-table td:nth-child(5) {
+  min-width: 190px;
+  max-width: 320px;
+}
+
+.cell-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.col-resizer:hover,
+.col-resizer.resizing {
+  background-color: rgba(16, 185, 129, 0.5);
 }
 
 .data-table tbody tr:hover {
@@ -1032,6 +1075,28 @@ input:focus, select:focus, textarea:focus {
   box-shadow: var(--shadow-card);
   overflow: hidden;
   z-index: 1;
+}
+
+.modal-card-wide {
+  max-width: 820px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.import-preview-wrap {
+  max-height: 210px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.data-table-compact {
+  min-width: 500px;
+  font-size: 0.8rem;
+}
+
+.data-table-compact th,
+.data-table-compact td {
+  padding: 7px 10px;
 }
 
 .modal-header {
