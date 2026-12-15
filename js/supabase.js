@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh';
+const { createClient } = window.supabase;
 
 const SUPABASE_URL = 'https://supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_IFtHx8Ouz-lFsMDCRYMpvw_fHc8vZTh';
