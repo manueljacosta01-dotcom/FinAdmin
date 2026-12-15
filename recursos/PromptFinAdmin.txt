@@ -1,0 +1,84 @@
+Actúa como un arquitecto de software SaaS senior y diseñador UI/UX experto. Vamos a construir una aplicación web comercial completa de finanzas personales y empresariales inspirada en Money Manager EX, llamada FinAdmin (subtítulo: "CONTROL FINANCIERO INTELIGENTE").
+
+1. IDENTIDAD VISUAL, PALETA OSCURA Y LOGO SVG TRANSPARENTE
+- Diseño moderno, limpio y de alto contraste, replicando exactamente la estética, tarjetas redondeadas, insignias (badges) y navegación fluida de https://lotopredictor-b2026.netlify.app/.
+- Paleta de colores exacta:
+  * Fondo principal de la página: #080D1A (Azul medianoche profundo)
+  * Fondo de tarjetas, paneles y barra superior: #0F172A con borde sutil de 1px sólido #1E293B y border-radius de 12px
+  * Acento principal (botones primarios, enlaces activos, badges de estado "En Línea"): #10B981 (Verde esmeralda vibrante, hover #059669)
+  * Acento secundario (detalles geométricos, transferencias, gráficos): #2563EB (Azul real brillante)
+  * Alertas / Gastos / Zona de Riesgo: #EF4444 (Rojo coral) y #F59E0B (Ámbar)
+  * Tipografía: Inter o Plus Jakarta Sans (system-ui, sans-serif), texto principal en #FFFFFF, texto secundario y subtítulos en #94A3B8.
+- Logo SVG Transparente en la esquina superior izquierda de la barra de navegación (sin fondo sólido):
+  <div style="display: flex; align-items: center; gap: 12px; background: transparent;">
+    <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="2" y="2" width="38" height="38" rx="10" fill="#0F172A" stroke="#2563EB" stroke-width="2"/>
+      <path d="M11 29V13H21V16.5H15V19.5H20V23H15V29H11Z" fill="#FFFFFF"/>
+      <path d="M21 29L26.5 14L32 29H28.2L26.5 23.5L24.8 29H21Z" fill="#2563EB"/>
+      <path d="M13 27L20 20L24 23.5L31 15.5" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M26.5 15.5H31V20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div style="display: flex; flex-direction: column;">
+      <div style="font-family: system-ui, sans-serif; font-size: 21px; font-weight: 800; line-height: 1.1; letter-spacing: -0.5px;">
+        <span style="color: #FFFFFF;">Fin</span><span style="color: #10B981;">Admin</span>
+      </div>
+      <span style="font-family: system-ui, sans-serif; font-size: 9px; font-weight: 600; color: #94A3B8; letter-spacing: 1.8px; text-transform: uppercase; margin-top: 3px;">
+        CONTROL FINANCIERO INTELIGENTE
+      </span>
+    </div>
+  </div>
+- En el extremo derecho de la barra superior, incluye un indicador tipo píldora (badge) con punto verde brillante que diga "● En Línea" (o "● Modo Local" si no está conectado a la nube) y el botón de usuario / cerrar sesión.
+- Debajo del encabezado, coloca un menú de navegación horizontal agradable con pestañas tipo píldora para:
+  1. Panel
+  2. Registrar
+  3. Movimientos
+  4. Presupuestos
+  5. Reportes
+  6. Gestión
+
+2. MOTOR MULTIMONEDA REAL (DOP, USD Y EUR)
+- El sistema trabaja exclusivamente con tres divisas oficiales:
+  * Peso Dominicano (DOP - símbolo RD$)
+  * Dólar Estadounidense (USD - símbolo US$)
+  * Euro (EUR - símbolo €)
+- Moneda Base Configurable: El usuario elige en Gestión cuál de las 3 monedas (DOP, USD o EUR) es su moneda principal. Todo el Patrimonio Neto y los reportes consolidados se calculan automáticamente en esa moneda base.
+- Tasas de Cambio: En Gestión, incluye una tarjeta con las tasas de conversión activas (ej. 1 USD = 60.50 DOP, 1 EUR = 65.20 DOP, 1 EUR = 1.08 USD). Incluye un botón "Actualizar Tasas en Vivo" conectado a https://open.er-api.com/v6/latest/USD con respaldo en caché local, y campos editables para que el usuario ajuste manualmente la tasa exacta de su banco o casa de cambio.
+- Formateo numérico profesional usando Intl.NumberFormat según cada divisa.
+
+3. MÓDULOS FUNCIONALES COMPLETOS (ESTILO MONEY MANAGER EX)
+- Pestaña 1: PANEL (INICIO)
+  * Tarjeta hero superior mostrando el Patrimonio Neto Total en la moneda base, Ingresos del Mes, Gastos del Mes y Balance Neto.
+  * Cuadrícula de tarjetas interactivas para las Cuentas (Efectivo, Cuenta Corriente, Cuenta de Ahorros, Tarjeta de Crédito, Inversiones). Cada tarjeta muestra: insignia con tipo de cuenta y moneda, nombre de la cuenta, saldo grande en su moneda nativa, equivalente en la moneda base en texto sutil, y botón "Ver Movimientos ->" en verde esmeralda.
+  * Botón "+ Nueva Cuenta" con modal limpio para crear/editar cuentas con saldo inicial y moneda (DOP, USD o EUR).
+  * Sección inferior con "Transacciones Recurrentes Próximas" y últimos 5 movimientos.
+
+- Pestaña 2: REGISTRAR
+  * Formulario rápido dividido en 3 pestañas internas: Gasto (rojo), Ingreso (verde) y Transferencia (azul).
+  * Campos: Cuenta origen, Cuenta destino (solo en Transferencia), Monto, Categoría y Subcategoría, Beneficiario/Pagador, Fecha, Estado (Conciliado, Pendiente, Nulo) y Nota.
+  * Lógica Multimoneda en Transferencias: Si la cuenta origen y la cuenta destino tienen distinta moneda (ej. de USD a DOP), muestra automáticamente la tasa de cambio aplicada y calcula el "Monto Recibido" en la moneda destino, permitiendo editar manualmente ese monto recibido por si el banco aplicó otra tasa.
+  * Auto-enfoque en el campo de monto y guardado instantáneo con notificación toast.
+
+- Pestaña 3: MOVIMIENTOS
+  * Tabla completa de historial estilo financiero con insignias de estado (Conciliado / Pendiente), color verde para ingresos, rojo para gastos y azul para transferencias.
+  * Barra de filtros avanzados: buscador por texto/beneficiario, filtro por Cuenta, filtro por Categoría, filtro por Moneda (Todas, DOP, USD, EUR), filtro por Tipo y rango de fechas (Desde / Hasta), más botón "Reiniciar Filtros".
+  * Resumen superior dinámico que muestra el total de ingresos, gastos y balance de los movimientos filtrados, además de opciones para editar, conciliar con un clic o eliminar cualquier transacción.
+
+- Pestaña 4: PRESUPUESTOS
+  * Permite asignar límites de gasto mensual por Categoría en la moneda base.
+  * Muestra tarjetas por categoría con barra de progreso animada: verde (< 75% consumido), ámbar (75% - 99%) y rojo (>= 100% excedido), indicando monto presupuestado, gastado y disponible.
+
+- Pestaña 5: REPORTES
+  * Integración con Chart.js (con tema oscuro personalizado):
+    1. Gráfico de barras comparativo: Ingresos vs. Gastos de los últimos 6 meses (consolidado en moneda base).
+    2. Gráfico tipo dona (doughnut): Distribución de Gastos por Categoría del mes seleccionado.
+    3. Tarjetas resumen de "Top 3 Categorías con Mayor Gasto" y "Tasa de Ahorro Mensual (%)".
+
+- Pestaña 6: GESTIÓN (BASE DE DATOS Y CONFIGURACIÓN)
+  * Configuración General: Selector de Moneda Base (DOP, USD, EUR) y gestión de Tasas de Cambio (automática + manual).
+  * Gestor de Categorías y Subcategorías: Crear, editar o eliminar categorías de Ingresos y Gastos con íconos/emojis.
+  * Base de Datos (Importar / Exportar): Botones para exportar toda la base de datos en formato JSON (respaldo completo) y CSV/Excel (para abrir en hojas de cálculo), e importar desde archivo JSON o texto pegado.
+  * Zona de Riesgo: Botón con doble confirmación para cargar datos de demostración o "Borrar Todo el Historial" de forma segura.
+
+4. ARQUITECTURA COMERCIAL (SAAS READY)
+- Pantalla inicial elegante de Acceso / Registro (Auth) con el logo de FinAdmin, preparada con arquitectura modular lista para conectar a Supabase (Auth + PostgreSQL con Row Level Security), pero que incluye un botón destacado "Entrar en Modo Local / Demo Instantáneo" que guarda toda la información en LocalStorage/IndexedDB para usarla de inmediato sin configurar servidores.
+- Código limpio, modular, sin errores de consola, 100% responsivo (adaptado a móviles, tablets y escritorio) y listo para subir a GitHub y desplegar gratis en Netlify.

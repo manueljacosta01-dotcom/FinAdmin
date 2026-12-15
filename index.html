@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinAdmin — Control Financiero Inteligente</title>
+  <meta name="description" content="Aplicación SaaS de finanzas personales y empresariales multimoneda (DOP, USD, EUR) inspirada en Money Manager EX." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <!-- PANTALLA DE ACCESO / REGISTRO (SAAS AUTH) -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-container">
+      <div class="auth-card">
+        <div class="auth-logo-wrap">
+          <div style="display: flex; align-items: center; gap: 12px; background: transparent;">
+            <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="2" y="2" width="38" height="38" rx="10" fill="#0F172A" stroke="#2563EB" stroke-width="2"/>
+              <path d="M11 29V13H21V16.5H15V19.5H20V23H15V29H11Z" fill="#FFFFFF"/>
+              <path d="M21 29L26.5 14L32 29H28.2L26.5 23.5L24.8 29H21Z" fill="#2563EB"/>
+              <path d="M13 27L20 20L24 23.5L31 15.5" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M26.5 15.5H31V20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div style="display: flex; flex-direction: column;">
+              <div style="font-family: system-ui, sans-serif; font-size: 21px; font-weight: 800; line-height: 1.1; letter-spacing: -0.5px;">
+                <span style="color: #FFFFFF;">Fin</span><span style="color: #10B981;">Admin</span>
+              </div>
+              <span style="font-family: system-ui, sans-serif; font-size: 9px; font-weight: 600; color: #94A3B8; letter-spacing: 1.8px; text-transform: uppercase; margin-top: 3px;">
+                CONTROL FINANCIERO INTELIGENTE
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab active" data-auth-mode="login">Iniciar Sesión</button>
+          <button type="button" class="auth-tab" data-auth-mode="register">Crear Cuenta</button>
+        </div>
+
+        <form id="auth-form" class="auth-form">
+          <div class="form-group">
+            <label for="auth-email">Correo Electrónico</label>
+            <input type="email" id="auth-email" placeholder="tu@empresa.com" required autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label for="auth-password">Contraseña</label>
+            <input type="password" id="auth-password" placeholder="••••••••" required minlength="6" autocomplete="current-password" />
+          </div>
+          <div id="auth-name-group" class="form-group hidden">
+            <label for="auth-name">Nombre Completo</label>
+            <input type="text" id="auth-name" placeholder="Ej. Carlos Mendoza" />
+          </div>
+          <button type="submit" id="auth-submit-btn" class="btn btn-primary btn-full">
+            Acceder a la Nube (Supabase)
+          </button>
+          <p class="auth-hint" id="auth-cloud-hint">
+            Arquitectura preparada para Supabase Auth + PostgreSQL RLS.
+          </p>
+        </form>
+
+        <div class="auth-divider">
+          <span>o continúa al instante</span>
+        </div>
+
+        <button type="button" id="demo-mode-btn" class="btn btn-demo btn-full">
+          <span>⚡</span> Entrar en Modo Local / Demo Instantáneo
+        </button>
+        <p class="auth-subnote">
+          Tus datos se guardan localmente en tu navegador (LocalStorage) sin necesidad de servidor.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- BARRA SUPERIOR -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <div style="display: flex; align-items: center; gap: 12px; background: transparent;">
+            <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="2" y="2" width="38" height="38" rx="10" fill="#0F172A" stroke="#2563EB" stroke-width="2"/>
+              <path d="M11 29V13H21V16.5H15V19.5H20V23H15V29H11Z" fill="#FFFFFF"/>
+              <path d="M21 29L26.5 14L32 29H28.2L26.5 23.5L24.8 29H21Z" fill="#2563EB"/>
+              <path d="M13 27L20 20L24 23.5L31 15.5" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M26.5 15.5H31V20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div style="display: flex; flex-direction: column;">
+              <div style="font-family: system-ui, sans-serif; font-size: 21px; font-weight: 800; line-height: 1.1; letter-spacing: -0.5px;">
+                <span style="color: #FFFFFF;">Fin</span><span style="color: #10B981;">Admin</span>
+              </div>
+              <span style="font-family: system-ui, sans-serif; font-size: 9px; font-weight: 600; color: #94A3B8; letter-spacing: 1.8px; text-transform: uppercase; margin-top: 3px;">
+                CONTROL FINANCIERO INTELIGENTE
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <span id="connection-badge" class="status-badge status-local" title="Estado de conexión">
+            <span class="status-dot"></span>
+            <span id="connection-text">Modo Local</span>
+          </span>
+          <div class="user-menu">
+            <span id="user-display-name" class="user-name">Usuario Demo</span>
+            <button type="button" id="logout-btn" class="btn btn-ghost btn-sm" title="Cerrar sesión">
+              Cerrar Sesión
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- NAVEGACIÓN HORIZONTAL TIPO PÍLDORA -->
+      <nav class="nav-pills-wrap" aria-label="Navegación principal">
+        <div class="nav-pills" id="main-nav">
+          <button type="button" class="nav-pill active" data-tab="panel">
+            <span class="nav-icon">📊</span> Panel
+          </button>
+          <button type="button" class="nav-pill" data-tab="registrar">
+            <span class="nav-icon">➕</span> Registrar
+          </button>
+          <button type="button" class="nav-pill" data-tab="movimientos">
+            <span class="nav-icon">📑</span> Movimientos
+          </button>
+          <button type="button" class="nav-pill" data-tab="presupuestos">
+            <span class="nav-icon">🎯</span> Presupuestos
+          </button>
+          <button type="button" class="nav-pill" data-tab="reportes">
+            <span class="nav-icon">📈</span> Reportes
+          </button>
+          <button type="button" class="nav-pill" data-tab="gestion">
+            <span class="nav-icon">⚙️</span> Gestión
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="main-content">
+      <!-- PESTAÑA 1: PANEL -->
+      <section id="tab-panel" class="tab-section active">
+        <div class="hero-card">
+          <div class="hero-main">
+            <span class="hero-label">Patrimonio Neto Total (<span id="hero-base-currency">DOP</span>)</span>
+            <h1 id="hero-net-worth" class="hero-value">RD$ 0.00</h1>
+            <p class="hero-subtitle">Consolidado en tiempo real según tus tasas de cambio activas</p>
+          </div>
+          <div class="hero-metrics">
+            <div class="hero-metric">
+              <span class="metric-label">Ingresos del Mes</span>
+              <span id="hero-month-income" class="metric-value text-emerald">RD$ 0.00</span>
+            </div>
+            <div class="hero-metric">
+              <span class="metric-label">Gastos del Mes</span>
+              <span id="hero-month-expense" class="metric-value text-red">RD$ 0.00</span>
+            </div>
+            <div class="hero-metric">
+              <span class="metric-label">Balance Neto</span>
+              <span id="hero-month-balance" class="metric-value">RD$ 0.00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div>
+            <h2>Mis Cuentas</h2>
+            <p class="section-subtitle">Saldos nativos y su equivalente en moneda base</p>
+          </div>
+          <button type="button" id="new-account-btn" class="btn btn-primary">+ Nueva Cuenta</button>
+        </div>
+
+        <div id="accounts-grid" class="accounts-grid"></div>
+
+        <div class="panel-bottom-grid">
+          <div class="card">
+            <div class="card-header">
+              <h3>Transacciones Recurrentes Próximas</h3>
+              <span class="badge badge-blue">Programadas</span>
+            </div>
+            <div id="recurring-list" class="mini-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Últimos 5 Movimientos</h3>
+              <button type="button" class="btn-link" id="view-all-tx-btn">Ver todos →</button>
+            </div>
+            <div id="recent-tx-list" class="mini-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PESTAÑA 2: REGISTRAR -->
+      <section id="tab-registrar" class="tab-section">
+        <div class="register-container">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Registrar Movimiento</h2>
+                <p class="section-subtitle">Registro rápido multimoneda con actualización instantánea</p>
+              </div>
+            </div>
+
+            <div class="tx-type-tabs" id="tx-type-tabs">
+              <button type="button" class="tx-type-tab active" data-tx-type="expense">Gasto</button>
+              <button type="button" class="tx-type-tab" data-tx-type="income">Ingreso</button>
+              <button type="button" class="tx-type-tab" data-tx-type="transfer">Transferencia</button>
+            </div>
+
+            <form id="register-form" class="register-form">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="tx-source-account" id="tx-source-label">Cuenta Origen</label>
+                  <select id="tx-source-account" required></select>
+                </div>
+
+                <div class="form-group hidden" id="tx-dest-account-group">
+                  <label for="tx-dest-account">Cuenta Destino</label>
+                  <select id="tx-dest-account"></select>
+                </div>
+
+                <div class="form-group" id="tx-amount-group">
+                  <label for="tx-amount">Monto <span id="tx-amount-currency-tag" class="currency-tag">DOP</span></label>
+                  <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0.00" required />
+                </div>
+              </div>
+
+              <!-- LÓGICA MULTIMONEDA EN TRANSFERENCIAS -->
+              <div id="transfer-fx-box" class="fx-box hidden">
+                <div class="fx-box-header">
+                  <span>💱 Conversión Multimoneda Detectada</span>
+                  <span id="transfer-fx-rate-label" class="badge badge-blue">1 USD = 60.50 DOP</span>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label for="tx-received-amount">Monto Recibido (<span id="tx-dest-currency-tag">DOP</span>)</label>
+                    <input type="number" id="tx-received-amount" step="0.01" min="0.01" placeholder="0.00" />
+                  </div>
+                  <div class="form-group">
+                    <label>Nota de Tasa</label>
+                    <p class="fx-note">Calculado automáticamente. Puedes editar el monto recibido si tu banco aplicó otra tasa.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-grid-2" id="tx-category-row">
+                <div class="form-group">
+                  <label for="tx-category">Categoría</label>
+                  <select id="tx-category"></select>
+                </div>
+                <div class="form-group">
+                  <label for="tx-subcategory">Subcategoría</label>
+                  <select id="tx-subcategory"></select>
+                </div>
+              </div>
+
+              <div class="form-grid-3">
+                <div class="form-group">
+                  <label for="tx-payee">Beneficiario / Pagador</label>
+                  <input type="text" id="tx-payee" placeholder="Ej. Supermercado, Cliente, Nómina..." />
+                </div>
+                <div class="form-group">
+                  <label for="tx-date">Fecha</label>
+                  <input type="date" id="tx-date" required />
+                </div>
+                <div class="form-group">
+                  <label for="tx-status">Estado</label>
+                  <select id="tx-status">
+                    <option value="reconciled">Conciliado</option>
+                    <option value="pending">Pendiente</option>
+                    <option value="void">Nulo</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="tx-note">Nota</label>
+                <input type="text" id="tx-note" placeholder="Detalles adicionales opcionales..." />
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="tx-submit-btn" class="btn btn-primary">Guardar Movimiento</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- PESTAÑA 3: MOVIMIENTOS -->
+      <section id="tab-movimientos" class="tab-section">
+        <div class="summary-strip" id="tx-filter-summary">
+          <div class="summary-item">
+            <span class="summary-label">Ingresos Filtrados</span>
+            <span id="filter-sum-income" class="summary-val text-emerald">RD$ 0.00</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Gastos Filtrados</span>
+            <span id="filter-sum-expense" class="summary-val text-red">RD$ 0.00</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Balance Filtrado</span>
+            <span id="filter-sum-balance" class="summary-val">RD$ 0.00</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Registros</span>
+            <span id="filter-sum-count" class="summary-val">0</span>
+          </div>
+        </div>
+
+        <div class="card filter-card">
+          <div class="filter-grid">
+            <div class="form-group">
+              <label for="filter-search">Buscar</label>
+              <input type="text" id="filter-search" placeholder="Beneficiario, nota o categoría..." />
+            </div>
+            <div class="form-group">
+              <label for="filter-account">Cuenta</label>
+              <select id="filter-account"></select>
+            </div>
+            <div class="form-group">
+              <label for="filter-category">Categoría</label>
+              <select id="filter-category"></select>
+            </div>
+            <div class="form-group">
+              <label for="filter-currency">Moneda</label>
+              <select id="filter-currency">
+                <option value="ALL">Todas</option>
+                <option value="DOP">DOP (RD$)</option>
+                <option value="USD">USD (US$)</option>
+                <option value="EUR">EUR (€)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="filter-type">Tipo</label>
+              <select id="filter-type">
+                <option value="ALL">Todos</option>
+                <option value="income">Ingreso</option>
+                <option value="expense">Gasto</option>
+                <option value="transfer">Transferencia</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="filter-from">Desde</label>
+              <input type="date" id="filter-from" />
+            </div>
+            <div class="form-group">
+              <label for="filter-to">Hasta</label>
+              <input type="date" id="filter-to" />
+            </div>
+            <div class="form-group filter-reset-wrap">
+              <button type="button" id="reset-filters-btn" class="btn btn-ghost">Reiniciar Filtros</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Tipo</th>
+                  <th>Cuenta</th>
+                  <th>Categoría</th>
+                  <th>Beneficiario / Nota</th>
+                  <th>Estado</th>
+                  <th class="text-right">Monto</th>
+                  <th class="text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="transactions-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PESTAÑA 4: PRESUPUESTOS -->
+      <section id="tab-presupuestos" class="tab-section">
+        <div class="section-header">
+          <div>
+            <h2>Presupuestos Mensuales</h2>
+            <p class="section-subtitle">Límites de gasto mensual por categoría en tu moneda base (<span id="budget-base-curr">DOP</span>)</p>
+          </div>
+          <div class="budget-month-picker">
+            <label for="budget-month-input">Mes:</label>
+            <input type="month" id="budget-month-input" />
+          </div>
+        </div>
+
+        <div id="budgets-grid" class="budgets-grid"></div>
+      </section>
+
+      <!-- PESTAÑA 5: REPORTES -->
+      <section id="tab-reportes" class="tab-section">
+        <div class="section-header">
+          <div>
+            <h2>Reportes Financieros</h2>
+            <p class="section-subtitle">Análisis consolidado en <span id="reports-base-curr">DOP</span></p>
+          </div>
+          <div class="budget-month-picker">
+            <label for="reports-month-input">Mes de análisis:</label>
+            <input type="month" id="reports-month-input" />
+          </div>
+        </div>
+
+        <div class="reports-kpi-grid">
+          <div class="card">
+            <div class="card-header">
+              <h3>Top 3 Categorías con Mayor Gasto</h3>
+              <span class="badge badge-amber">Mes Seleccionado</span>
+            </div>
+            <div id="top-categories-list" class="top-cats-list"></div>
+          </div>
+
+          <div class="card savings-card">
+            <div class="card-header">
+              <h3>Tasa de Ahorro Mensual</h3>
+              <span class="badge badge-emerald">Indicador Clave</span>
+            </div>
+            <div class="savings-body">
+              <div id="savings-rate-value" class="savings-big">0.0%</div>
+              <p id="savings-rate-desc" class="section-subtitle">Porcentaje de ingresos retenidos en el mes seleccionado</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3>Ingresos vs. Gastos (Últimos 6 Meses)</h3>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="bar-chart-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3>Distribución de Gastos por Categoría</h3>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="doughnut-chart-canvas"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PESTAÑA 6: GESTIÓN -->
+      <section id="tab-gestion" class="tab-section">
+        <div class="gestion-grid">
+          <!-- Configuración General y Tasas -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Configuración General y Moneda Base</h3>
+            </div>
+            <div class="form-group">
+              <label for="base-currency-select">Moneda Base Principal</label>
+              <select id="base-currency-select">
+                <option value="DOP">Peso Dominicano (DOP - RD$)</option>
+                <option value="USD">Dólar Estadounidense (USD - US$)</option>
+                <option value="EUR">Euro (EUR - €)</option>
+              </select>
+              <p class="field-help">Todo el Patrimonio Neto, Presupuestos y Reportes se consolidan en esta divisa.</p>
+            </div>
+
+            <hr class="divider" />
+
+            <div class="card-header" style="padding: 0; margin-bottom: 12px;">
+              <h3>Tasas de Cambio Activas</h3>
+              <button type="button" id="fetch-rates-btn" class="btn btn-secondary btn-sm">
+                🔄 Actualizar Tasas en Vivo
+              </button>
+            </div>
+            <p class="field-help" id="rates-last-updated">Última actualización: Caché local</p>
+
+            <div class="rates-grid">
+              <div class="form-group">
+                <label for="rate-usd-dop">1 USD = (DOP)</label>
+                <input type="number" id="rate-usd-dop" step="0.01" min="0.01" />
+              </div>
+              <div class="form-group">
+                <label for="rate-eur-dop">1 EUR = (DOP)</label>
+                <input type="number" id="rate-eur-dop" step="0.01" min="0.01" />
+              </div>
+              <div class="form-group">
+                <label for="rate-eur-usd">1 EUR = (USD)</label>
+                <input type="number" id="rate-eur-usd" step="0.0001" min="0.0001" />
+              </div>
+            </div>
+            <button type="button" id="save-rates-btn" class="btn btn-primary btn-sm">Guardar Tasas Manuales</button>
+          </div>
+
+          <!-- Gestor de Categorías -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Gestor de Categorías y Subcategorías</h3>
+              <button type="button" id="add-category-btn" class="btn btn-primary btn-sm">+ Nueva Categoría</button>
+            </div>
+            <div id="categories-manager-list" class="categories-manager-list"></div>
+          </div>
+
+          <!-- Base de Datos (Importar / Exportar) -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Base de Datos (Respaldo e Importación)</h3>
+            </div>
+            <p class="field-help">Exporta tu información completa en JSON o en CSV compatible con Excel.</p>
+            <div class="btn-row">
+              <button type="button" id="export-json-btn" class="btn btn-secondary">⬇ Exportar JSON</button>
+              <button type="button" id="export-csv-btn" class="btn btn-secondary">⬇ Exportar CSV / Excel</button>
+            </div>
+
+            <hr class="divider" />
+
+            <div class="form-group">
+              <label for="import-json-file">Importar desde archivo JSON</label>
+              <input type="file" id="import-json-file" accept=".json,application/json" />
+            </div>
+            <div class="form-group">
+              <label for="import-json-text">O pegar respaldo JSON aquí</label>
+              <textarea id="import-json-text" rows="3" placeholder='{"accounts": [...], "transactions": [...]}'></textarea>
+            </div>
+            <button type="button" id="import-json-btn" class="btn btn-primary btn-sm">Importar JSON Pegado</button>
+          </div>
+
+          <!-- Zona de Riesgo -->
+          <div class="card risk-card">
+            <div class="card-header">
+              <h3 class="text-red">⚠️ Zona de Riesgo</h3>
+            </div>
+            <p class="field-help">Acciones destructivas que reemplazan o eliminan tus datos locales.</p>
+            <div class="btn-row">
+              <button type="button" id="load-demo-btn" class="btn btn-amber">Cargar Datos de Demostración</button>
+              <button type="button" id="clear-all-btn" class="btn btn-danger">Borrar Todo el Historial</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL CUENTA (CREAR / EDITAR) -->
+  <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="account-modal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="account-modal-title">Nueva Cuenta</h3>
+        <button type="button" class="modal-close" data-close-modal="account-modal">✕</button>
+      </div>
+      <form id="account-form" class="modal-body">
+        <input type="hidden" id="account-id" />
+        <div class="form-group">
+          <label for="account-name">Nombre de la Cuenta</label>
+          <input type="text" id="account-name" placeholder="Ej. Banco Popular Corriente" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="account-type">Tipo de Cuenta</label>
+            <select id="account-type" required>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Cuenta Corriente">Cuenta Corriente</option>
+              <option value="Cuenta de Ahorros">Cuenta de Ahorros</option>
+              <option value="Tarjeta de Crédito">Tarjeta de Crédito</option>
+              <option value="Inversiones">Inversiones</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="account-currency">Moneda</label>
+            <select id="account-currency" required>
+              <option value="DOP">DOP (RD$)</option>
+              <option value="USD">USD (US$)</option>
+              <option value="EUR">EUR (€)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="account-initial-balance">Saldo Inicial</label>
+          <input type="number" id="account-initial-balance" step="0.01" value="0" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="account-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Cuenta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL CATEGORÍA (CREAR / EDITAR) -->
+  <div id="category-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="category-modal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="category-modal-title">Nueva Categoría</h3>
+        <button type="button" class="modal-close" data-close-modal="category-modal">✕</button>
+      </div>
+      <form id="category-form" class="modal-body">
+        <input type="hidden" id="cat-id" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="cat-name">Nombre</label>
+            <input type="text" id="cat-name" placeholder="Ej. Alimentación" required />
+          </div>
+          <div class="form-group">
+            <label for="cat-icon">Ícono / Emoji</label>
+            <input type="text" id="cat-icon" placeholder="🍔" maxlength="4" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="cat-type">Tipo</label>
+          <select id="cat-type" required>
+            <option value="expense">Gasto</option>
+            <option value="income">Ingreso</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="cat-subcategories">Subcategorías (separadas por coma)</label>
+          <input type="text" id="cat-subcategories" placeholder="Supermercado, Restaurantes, Café" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="category-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Categoría</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
