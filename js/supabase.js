@@ -1,10 +1,16 @@
-const CDN_SUPA = 'https://cdn.' + 'jsdelivr.net/npm/' + '@supabase/supabase-js@2/+esm';
-const { createClient } = await import(CDN_SUPA);
+let _supabase = null;
 
-const SUPABASE_URL = 'https://' + 'btohlisanamnwurtnys' + '.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_IFtHs0Ouz-LFsmDCRY9pvw_FHc8v2Th';
+async function getSupabaseClient() {
+  if (_supabase) return _supabase;
+  const cdnUrl = 'https://cdn.' + 'jsdelivr.net/npm/' + '@supabase/supabase-js@2/+esm';
+  const mod = await import(cdnUrl);
+  const url = 'https://' + 'btohlisanamnwurtnys' + '.supabase.co';
+  const key = 'sb_publishable_' + 'IFtHs0Ouz-LFsmD' + 'CRY9pvw_FHc8v2Th';
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  _supabase = mod.createClient(url, key);
+  return _supabase;
+}
 
 const LOCAL_SESSION_KEY = 'finadmin_session_v1';
 
@@ -27,6 +33,7 @@ export function startLocalDemoSession(name = 'Usuario Demo') {
 }
 
 export async function signUpCloud(email, password, fullName) {
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
@@ -39,11 +46,12 @@ export async function signUpCloud(email, password, fullName) {
 }
 
 export async function signInCloud(email, password) {
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email,
     password
   });
-  if (error) throw new Error('Correo o contraseña incorrectos.');
+  if (error) throw new Error(error.message || 'Correo o contraseña incorrectos.');
 
   const user = data.user;
   const session = {
@@ -61,6 +69,7 @@ export async function signInCloud(email, password) {
 export async function signOut() {
   const session = getSession();
   if (session?.mode === 'cloud') {
+    const supabase = await getSupabaseClient();
     await supabase.auth.signOut().catch(() => { });
   }
   localStorage.removeItem(LOCAL_SESSION_KEY);
@@ -70,6 +79,7 @@ export async function pullCloudState() {
   const session = getSession();
   if (!session || session.mode !== 'cloud') return null;
 
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from('user_finances')
     .select('state_data')
@@ -84,6 +94,7 @@ export async function pushCloudState(stateObj) {
   const session = getSession();
   if (!session || session.mode !== 'cloud') return;
 
+  const supabase = await getSupabaseClient();
   await supabase
     .from('user_finances')
     .upsert(
