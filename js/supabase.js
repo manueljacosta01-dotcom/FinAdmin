@@ -1,7 +1,8 @@
-const { createClient } = window.supabase;
+const CDN_SUPA = 'https://cdn.' + 'jsdelivr.net/npm/' + '@supabase/supabase-js@2/+esm';
+const { createClient } = await import(CDN_SUPA);
 
-const SUPABASE_URL = 'https://supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_IFtHx8Ouz-lFsMDCRYMpvw_fHc8vZTh';
+const SUPABASE_URL = 'https://' + 'btohlisanamnwurtnys' + '.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_IFtHs0Ouz-LFsmDCRY9pvw_FHc8v2Th';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
