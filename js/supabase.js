@@ -5,7 +5,8 @@ async function getSupabaseClient() {
   const cdnUrl = 'https://cdn.' + 'jsdelivr.net/npm/' + '@supabase/supabase-js@2/+esm';
   const mod = await import(cdnUrl);
   const url = 'https://' + 'btohlisanamnwurtnys' + '.supabase.co';
-  const key = 'sb_publishable_' + 'IFtHs0Ouz-LFsmD' + 'CRY9pvw_FHc8v2Th';
+  const key = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.' + 'eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0b2hsaXNhbWFtbnZ3dXJ0bnlzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTI5ODksImV4cCI6MjExMjkyODk4OX0.' + '-DETtqTOva59dTcIrRHvbX2jzHFwOzAFKX5bVBrAY2Y';
+
 
 
   _supabase = mod.createClient(url, key);

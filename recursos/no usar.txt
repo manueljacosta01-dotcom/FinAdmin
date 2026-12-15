@@ -1,0 +1,8 @@
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0b2hsaXNhbWFtbnZ3dXJ0bnlzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTI5ODksImV4cCI6MjExMjkyODk4OX0.-DETtqTOva59dTcIrRHvbX2jzHFwOzAFKX5bVBrAY2Y
+
+
+
+
+git add .
+git commit -m "Corrige URL de Supabase y CDN"
+git push
