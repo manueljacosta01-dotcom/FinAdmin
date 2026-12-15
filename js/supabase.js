@@ -1,21 +1,15 @@
-/**
- * Adaptador modular SaaS para Supabase Auth + PostgreSQL (RLS).
- * Para activar el modo nube en producción, configura SUPABASE_URL y SUPABASE_ANON_KEY.
- */
-const SESSION_KEY = 'finadmin_session_v1';
+import { createClient } from 'https://esm.sh';
 
-export const SUPABASE_CONFIG = {
-  url: '', // Ej: 'https://tu-proyecto.supabase.co'
-  anonKey: '' // Tu anon public key de Supabase
-};
+const SUPABASE_URL = 'https://supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_IFtHx8Ouz-lFsMDCRYMpvw_fHc8vZTh';
 
-export function isCloudConfigured() {
-  return Boolean(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey);
-}
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const LOCAL_SESSION_KEY = 'finadmin_session_v1';
 
 export function getSession() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = localStorage.getItem(LOCAL_SESSION_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -25,67 +19,78 @@ export function getSession() {
 export function startLocalDemoSession(name = 'Usuario Demo') {
   const session = {
     mode: 'local',
-    user: {
-      id: 'local_demo_user',
-      name,
-      email: 'demo@finadmin.app'
-    },
-    createdAt: Date.now()
+    user: { id: 'local-demo', email: 'demo@finadmin.app', name }
   };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return session;
-}
-
-export async function signInCloud(email, password) {
-  if (!isCloudConfigured()) {
-    // Simulación limpia cuando aún no se configuran llaves de Supabase
-    throw new Error('Supabase no configurado aún. Usa "Entrar en Modo Local / Demo Instantáneo" o agrega tus credenciales en js/supabase.js.');
-  }
-  const res = await fetch(`${SUPABASE_CONFIG.url}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: SUPABASE_CONFIG.anonKey
-    },
-    body: JSON.stringify({ email, password })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error_description || data.msg || 'Error de autenticación');
-
-  const session = {
-    mode: 'cloud',
-    accessToken: data.access_token,
-    user: {
-      id: data.user.id,
-      name: data.user.user_metadata?.full_name || email.split('@')[0],
-      email: data.user.email
-    }
-  };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(session));
   return session;
 }
 
 export async function signUpCloud(email, password, fullName) {
-  if (!isCloudConfigured()) {
-    throw new Error('Supabase no configurado aún. Usa "Entrar en Modo Local / Demo Instantáneo" o agrega tus credenciales en js/supabase.js.');
-  }
-  const res = await fetch(`${SUPABASE_CONFIG.url}/auth/v1/signup`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: SUPABASE_CONFIG.anonKey
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      data: { full_name: fullName }
-    })
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName || email.split('@')[0] }
+    }
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error_description || data.msg || 'Error al registrar cuenta');
+  if (error) throw new Error(error.message);
   return data;
 }
 
-export function signOut() {
-  localStorage.removeItem(SESSION_KEY);
+export async function signInCloud(email, password) {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password
+  });
+  if (error) throw new Error('Correo o contraseña incorrectos.');
+
+  const user = data.user;
+  const session = {
+    mode: 'cloud',
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.user_metadata?.full_name || user.email.split('@')[0]
+    }
+  };
+  localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(session));
+  return session;
+}
+
+export async function signOut() {
+  const session = getSession();
+  if (session?.mode === 'cloud') {
+    await supabase.auth.signOut().catch(() => { });
+  }
+  localStorage.removeItem(LOCAL_SESSION_KEY);
+}
+
+export async function pullCloudState() {
+  const session = getSession();
+  if (!session || session.mode !== 'cloud') return null;
+
+  const { data, error } = await supabase
+    .from('user_finances')
+    .select('state_data')
+    .eq('user_id', session.user.id)
+    .maybeSingle();
+
+  if (error) return null;
+  return data?.state_data || null;
+}
+
+export async function pushCloudState(stateObj) {
+  const session = getSession();
+  if (!session || session.mode !== 'cloud') return;
+
+  await supabase
+    .from('user_finances')
+    .upsert(
+      {
+        user_id: session.user.id,
+        state_data: stateObj,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'user_id' }
+    );
 }

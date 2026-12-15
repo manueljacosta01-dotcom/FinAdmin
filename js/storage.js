@@ -1,4 +1,6 @@
 import { DEFAULT_RATES } from './currency.js';
+import { pushCloudState } from './supabase.js';
+
 
 const STORAGE_KEY = 'finadmin_state_v1';
 

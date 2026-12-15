@@ -12,7 +12,8 @@ import {
   startLocalDemoSession,
   signInCloud,
   signUpCloud,
-  signOut
+  signOut,
+  pullCloudState
 } from './supabase.js';
 import { renderReportsCharts } from './charts.js';
 
@@ -110,7 +111,7 @@ function initAuth() {
   });
 }
 
-function enterApp(session) {
+async function enterApp(session) {
   $('auth-screen').classList.add('hidden');
   $('app-shell').classList.remove('hidden');
   $('user-display-name').textContent = session.user?.name || 'Usuario';
@@ -119,12 +120,20 @@ function enterApp(session) {
   if (session.mode === 'cloud') {
     badge.className = 'status-badge status-online';
     text.textContent = 'En Línea';
+    const cloudData = await pullCloudState();
+    if (cloudData && cloudData.accounts) {
+      state = cloudData;
+      localStorage.setItem('finadmin_state_v1', JSON.stringify(state));
+    } else {
+      saveState(state);
+    }
   } else {
     badge.className = 'status-badge status-local';
     text.textContent = 'Modo Local';
   }
   renderAll();
 }
+
 
 // ================= NAVIGATION =================
 function switchTab(tabName) {
