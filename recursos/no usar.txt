@@ -6,3 +6,6 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0b2hsaXN
 git add .
 git commit -m "Corrige URL de Supabase y CDN"
 git push
+
+
+"Hola, seguimos con mi proyecto FinAdmin (finadmin-pro.netlify.app). Hoy quiero trabajar en [promoción y ventas / ajustar un detalle]."
