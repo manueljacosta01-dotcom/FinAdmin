@@ -28,6 +28,7 @@ let state = loadState();
 let currentTab = 'panel';
 let currentTxType = 'expense';
 let editingTxId = null;
+let selectedTxId = null;
 let authMode = 'login';
 let pendingBeneficiaryCandidate = null;
 let extImportedRows = [];
@@ -656,6 +657,11 @@ function renderTransactionsTab() {
 
   const tbody = $('transactions-tbody');
   tbody.innerHTML = '';
+  if (selectedTxId && !filtered.some(t => t.id === selectedTxId)) {
+    selectedTxId = null;
+  }
+  updateMovActionBar();
+
   if (!filtered.length) {
     tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 28px; color: var(--text-secondary);">No se encontraron movimientos con los filtros actuales.</td></tr>`;
     initColumnResizers('movimientos-table');
@@ -691,6 +697,8 @@ function renderTransactionsTab() {
     const noteText = tx.note || '';
 
     const tr = document.createElement('tr');
+    tr.dataset.txId = tx.id;
+    if (tx.id === selectedTxId) tr.classList.add('tx-row-selected');
     tr.innerHTML = `
       <td>${escapeHtml(tx.date)}</td>
       <td>${typeBadge}</td>
@@ -706,10 +714,25 @@ function renderTransactionsTab() {
         <div class="action-btns">
           <button type="button" class="icon-btn toggle-rec-btn" data-id="${tx.id}" title="Conciliar / Pendiente">✓</button>
           <button type="button" class="icon-btn edit-tx-btn" data-id="${tx.id}" title="Editar movimiento">✏️</button>
+          <button type="button" class="icon-btn dup-tx-btn" data-id="${tx.id}" title="Duplicar movimiento">📋</button>
           <button type="button" class="icon-btn del-tx-btn" data-id="${tx.id}" title="Eliminar movimiento">🗑️</button>
         </div>
       </td>
     `;
+
+    tr.addEventListener('click', e => {
+      if (e.target.closest('button')) return;
+      selectedTxId = tx.id;
+      tbody.querySelectorAll('tr').forEach(row => row.classList.toggle('tx-row-selected', row.dataset.txId === selectedTxId));
+      updateMovActionBar();
+    });
+
+    tr.addEventListener('dblclick', e => {
+      if (e.target.closest('button')) return;
+      selectedTxId = tx.id;
+      loadTxIntoRegisterForm(tx.id, 'edit');
+    });
+
     tbody.appendChild(tr);
   });
 
@@ -729,53 +752,105 @@ function renderTransactionsTab() {
   });
 
   tbody.querySelectorAll('.edit-tx-btn').forEach(b => {
-    b.addEventListener('click', () => {
-      const tx = state.transactions.find(t => t.id === b.dataset.id);
-      if (!tx) return;
-      editingTxId = tx.id;
-      currentTxType = tx.type;
-      document.querySelectorAll('.tx-type-tab').forEach(t => t.classList.toggle('active', t.dataset.txType === tx.type));
-      switchTab('registrar');
-      $('tx-payee-autofill-hint').classList.add('hidden');
-      $('tx-source-account').value = tx.sourceAccountId;
-      if (tx.destAccountId) $('tx-dest-account').value = tx.destAccountId;
-      $('tx-amount').value = tx.amount;
-      if (tx.categoryId) $('tx-category').value = tx.categoryId;
-      populateSubcategoriesSelect();
-      if (tx.subcategory) $('tx-subcategory').value = tx.subcategory;
-      $('tx-payee').value = tx.payee || '';
-      $('tx-date').value = tx.date;
-      $('tx-date-preset').value = 'custom';
-      $('tx-status').value = tx.status;
-      $('tx-note').value = tx.note || '';
-      updateTransferFxUI();
-      updateFutureDateNotice();
-      if (tx.receivedAmount !== null && tx.receivedAmount !== undefined) {
-        $('tx-received-amount').value = tx.receivedAmount;
-      }
-      $('tx-submit-btn').textContent = 'Actualizar Movimiento';
-      $('tx-cancel-edit-btn').classList.remove('hidden');
-    });
+    b.addEventListener('click', () => loadTxIntoRegisterForm(b.dataset.id, 'edit'));
+  });
+
+  tbody.querySelectorAll('.dup-tx-btn').forEach(b => {
+    b.addEventListener('click', () => loadTxIntoRegisterForm(b.dataset.id, 'duplicate'));
   });
 
   tbody.querySelectorAll('.del-tx-btn').forEach(b => {
-    b.addEventListener('click', () => {
-      if (!confirm('¿Eliminar este movimiento?')) return;
-      const deletedId = b.dataset.id;
-      state.transactions = state.transactions.filter(t => t.id !== deletedId);
-      if (editingTxId === deletedId) {
-        editingTxId = null;
-        $('register-form').reset();
-        $('tx-submit-btn').textContent = 'Guardar Movimiento';
-        $('tx-cancel-edit-btn').classList.add('hidden');
-      }
-      saveState(state);
-      renderAll();
-      showToast('Movimiento eliminado y balances recalculados', 'info');
-    });
+    b.addEventListener('click', () => deleteTxById(b.dataset.id));
   });
 
   initColumnResizers('movimientos-table');
+}
+
+function updateMovActionBar() {
+  const hasSel = Boolean(selectedTxId);
+  const editBtn = $('mov-edit-btn');
+  const dupBtn = $('mov-duplicate-btn');
+  const delBtn = $('mov-delete-btn');
+  const infoEl = $('mov-selection-info');
+  if (!editBtn || !dupBtn || !delBtn || !infoEl) return;
+
+  editBtn.disabled = !hasSel;
+  dupBtn.disabled = !hasSel;
+  delBtn.disabled = !hasSel;
+
+  if (!hasSel) {
+    infoEl.textContent = 'Haz clic en un movimiento para seleccionarlo · Doble clic para editar';
+    return;
+  }
+
+  const tx = state.transactions.find(t => t.id === selectedTxId);
+  if (!tx) {
+    infoEl.textContent = 'Haz clic en un movimiento para seleccionarlo · Doble clic para editar';
+    return;
+  }
+
+  const acc = state.accounts.find(a => a.id === tx.sourceAccountId);
+  const curr = acc ? acc.currency : state.baseCurrency;
+  const label = tx.payee || (tx.type === 'transfer' ? 'Transferencia' : 'Movimiento');
+  infoEl.textContent = `Seleccionado: ${label} · ${tx.date} (${formatCurrency(tx.amount, curr)})`;
+}
+
+function loadTxIntoRegisterForm(txId, mode = 'edit') {
+  const tx = state.transactions.find(t => t.id === txId);
+  if (!tx) return;
+
+  const isDuplicate = mode === 'duplicate';
+  editingTxId = isDuplicate ? null : tx.id;
+  currentTxType = tx.type;
+
+  document.querySelectorAll('.tx-type-tab').forEach(t => t.classList.toggle('active', t.dataset.txType === tx.type));
+  switchTab('registrar');
+  $('tx-payee-autofill-hint').classList.add('hidden');
+  $('tx-source-account').value = tx.sourceAccountId;
+  if (tx.destAccountId) $('tx-dest-account').value = tx.destAccountId;
+  $('tx-amount').value = tx.amount;
+  if (tx.categoryId) $('tx-category').value = tx.categoryId;
+  populateSubcategoriesSelect();
+  if (tx.subcategory) $('tx-subcategory').value = tx.subcategory;
+  $('tx-payee').value = tx.payee || '';
+  $('tx-date').value = isDuplicate ? todayStr() : tx.date;
+  $('tx-date-preset').value = isDuplicate ? '0' : 'custom';
+  $('tx-status').value = isDuplicate && tx.status === 'void' ? 'reconciled' : tx.status;
+  $('tx-note').value = tx.note || '';
+  updateTransferFxUI();
+  updateFutureDateNotice();
+
+  if (tx.receivedAmount !== null && tx.receivedAmount !== undefined) {
+    $('tx-received-amount').value = tx.receivedAmount;
+  }
+
+  if (isDuplicate) {
+    $('tx-submit-btn').textContent = 'Guardar Movimiento';
+    $('tx-cancel-edit-btn').classList.add('hidden');
+    showToast('Movimiento duplicado con fecha de hoy. Revisa y guarda.', 'info');
+  } else {
+    $('tx-submit-btn').textContent = 'Actualizar Movimiento';
+    $('tx-cancel-edit-btn').classList.remove('hidden');
+  }
+  setTimeout(() => $('tx-amount').focus(), 60);
+}
+
+function deleteTxById(txId) {
+  if (!txId) return;
+  if (!confirm('¿Eliminar este movimiento?')) return;
+  state.transactions = state.transactions.filter(t => t.id !== txId);
+  if (selectedTxId === txId) selectedTxId = null;
+  if (editingTxId === txId) {
+    editingTxId = null;
+    $('register-form').reset();
+    $('tx-date').value = todayStr();
+    $('tx-date-preset').value = '0';
+    $('tx-submit-btn').textContent = 'Guardar Movimiento';
+    $('tx-cancel-edit-btn').classList.add('hidden');
+  }
+  saveState(state);
+  renderAll();
+  showToast('Movimiento eliminado y balances recalculados', 'info');
 }
 
 // ================= TAB 4: PRESUPUESTOS =================
@@ -1117,6 +1192,30 @@ function bindEvents() {
 
   $('view-all-tx-btn').addEventListener('click', () => switchTab('movimientos'));
   $('new-account-btn').addEventListener('click', () => openAccountModal());
+
+  // Movimientos action bar
+  $('mov-new-btn').addEventListener('click', () => {
+    editingTxId = null;
+    currentTxType = 'expense';
+    document.querySelectorAll('.tx-type-tab').forEach(t => t.classList.toggle('active', t.dataset.txType === 'expense'));
+    $('register-form').reset();
+    $('tx-date').value = todayStr();
+    $('tx-date-preset').value = '0';
+    $('tx-submit-btn').textContent = 'Guardar Movimiento';
+    $('tx-cancel-edit-btn').classList.add('hidden');
+    $('tx-payee-autofill-hint').classList.add('hidden');
+    updateFutureDateNotice();
+    switchTab('registrar');
+  });
+  $('mov-edit-btn').addEventListener('click', () => {
+    if (selectedTxId) loadTxIntoRegisterForm(selectedTxId, 'edit');
+  });
+  $('mov-duplicate-btn').addEventListener('click', () => {
+    if (selectedTxId) loadTxIntoRegisterForm(selectedTxId, 'duplicate');
+  });
+  $('mov-delete-btn').addEventListener('click', () => {
+    if (selectedTxId) deleteTxById(selectedTxId);
+  });
 
   // Close modals
   document.querySelectorAll('[data-close-modal]').forEach(el => {
@@ -1617,6 +1716,7 @@ function bindEvents() {
   $('load-demo-btn').addEventListener('click', () => {
     if (!confirm('¿Cargar datos de demostración? Esto reemplazará tus datos actuales.')) return;
     if (!confirm('Confirmación final: ¿Seguro que deseas sobrescribir con datos demo?')) return;
+    selectedTxId = null;
     state = createDemoState();
     saveState(state);
     renderAll();
@@ -1626,6 +1726,7 @@ function bindEvents() {
   $('clear-transactions-btn').addEventListener('click', () => {
     if (!confirm('⚠️ ¿Deseas eliminar TODOS los movimientos registrados?\n\nSe conservarán intactas tus cuentas, categorías, subcategorías, presupuestos y beneficiarios.')) return;
     state.transactions = [];
+    selectedTxId = null;
     editingTxId = null;
     $('register-form').reset();
     $('tx-date').value = todayStr();
@@ -1640,6 +1741,7 @@ function bindEvents() {
   $('clear-all-btn').addEventListener('click', () => {
     if (!confirm('⚠️ ¿Borrar TODO el historial, cuentas, beneficiarios y presupuestos?')) return;
     if (!confirm('Última advertencia: Esta acción no se puede deshacer. ¿Continuar?')) return;
+    selectedTxId = null;
     state = clearAllState();
     renderAll();
     showToast('Historial borrado por completo', 'info');

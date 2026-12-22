@@ -118,6 +118,13 @@ h3 {
   white-space: nowrap;
 }
 
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none !important;
+  pointer-events: none;
+}
+
 .btn-sm {
   padding: 6px 12px;
   font-size: 0.8rem;
@@ -265,6 +272,7 @@ textarea:focus {
 
 /* AUTH SCREEN */
 .auth-screen {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -424,6 +432,13 @@ textarea:focus {
 .netlify-dot {
   color: #2DD4BF;
   font-size: 0.7rem;
+}
+
+.netlify-auth-top-right {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  z-index: 20;
 }
 
 .status-badge {
@@ -981,8 +996,55 @@ textarea:focus {
   background-color: rgba(16, 185, 129, 0.5);
 }
 
+.data-table tbody tr {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
 .data-table tbody tr:hover {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.data-table tbody tr.tx-row-selected {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  box-shadow: inset 3px 0 0 var(--emerald);
+}
+
+.mov-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.mov-action-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mov-selection-info {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+#movimientos-table th:last-child,
+#movimientos-table td:last-child {
+  position: sticky;
+  right: 0;
+  background-color: var(--bg-surface);
+  box-shadow: -6px 0 12px rgba(8, 13, 26, 0.45);
+}
+
+#movimientos-table tbody tr.tx-row-selected td:last-child {
+  background-color: #102629;
 }
 
 .action-btns {
@@ -1273,15 +1335,17 @@ textarea:focus {
 /* TOASTS */
 .toast-container {
   position: fixed;
-  bottom: 24px;
+  bottom: 84px !important;
   right: 24px;
-  z-index: 200;
+  z-index: 2147483647 !important;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  pointer-events: none;
 }
 
 .toast {
+  pointer-events: auto;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-left: 4px solid var(--emerald);
@@ -1344,7 +1408,4 @@ textarea:focus {
   }
 }
 
-.toast-container {
-  bottom: 24px;
-  z-index: 99999;
-}
+/* END RESPONSIVE */

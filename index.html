@@ -22,6 +22,10 @@
 <body>
   <!-- PANTALLA DE ACCESO / REGISTRO (SAAS AUTH) -->
   <div id="auth-screen" class="auth-screen">
+    <a href="https://www.netlify.com" target="_blank" rel="noopener noreferrer" class="netlify-pill netlify-auth-top-right"
+      title="Alojado y desplegado con Netlify">
+      <span class="netlify-dot">◆</span> Powered by Netlify
+    </a>
     <div class="auth-container">
       <div class="auth-card">
         <div class="auth-logo-wrap">
@@ -414,6 +418,18 @@
               <button type="button" id="reset-filters-btn" class="btn btn-ghost">Reiniciar Filtros</button>
             </div>
           </div>
+        </div>
+
+        <div class="mov-action-bar" id="movimientos-action-bar">
+          <div class="mov-action-buttons">
+            <button type="button" id="mov-new-btn" class="btn btn-primary btn-sm">+ Nuevo</button>
+            <button type="button" id="mov-edit-btn" class="btn btn-secondary btn-sm" disabled>✏️ Editar</button>
+            <button type="button" id="mov-duplicate-btn" class="btn btn-secondary btn-sm" disabled>📋 Duplicar</button>
+            <button type="button" id="mov-delete-btn" class="btn btn-danger btn-sm" disabled>🗑️ Eliminar</button>
+          </div>
+          <span id="mov-selection-info" class="mov-selection-info">
+            Haz clic en un movimiento para seleccionarlo · Doble clic para editar
+          </span>
         </div>
 
         <div class="card table-card">
