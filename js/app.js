@@ -1623,6 +1623,20 @@ function bindEvents() {
     showToast('Datos de demostración cargados');
   });
 
+  $('clear-transactions-btn').addEventListener('click', () => {
+    if (!confirm('⚠️ ¿Deseas eliminar TODOS los movimientos registrados?\n\nSe conservarán intactas tus cuentas, categorías, subcategorías, presupuestos y beneficiarios.')) return;
+    state.transactions = [];
+    editingTxId = null;
+    $('register-form').reset();
+    $('tx-date').value = todayStr();
+    $('tx-date-preset').value = '0';
+    $('tx-submit-btn').textContent = 'Guardar Movimiento';
+    $('tx-cancel-edit-btn').classList.add('hidden');
+    saveState(state);
+    renderAll();
+    showToast('Todos los movimientos fueron eliminados; cuentas y catálogos conservados', 'info');
+  });
+
   $('clear-all-btn').addEventListener('click', () => {
     if (!confirm('⚠️ ¿Borrar TODO el historial, cuentas, beneficiarios y presupuestos?')) return;
     if (!confirm('Última advertencia: Esta acción no se puede deshacer. ¿Continuar?')) return;
