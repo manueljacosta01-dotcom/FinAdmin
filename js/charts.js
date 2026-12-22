@@ -1,4 +1,5 @@
 import { convertCurrency, formatCurrency } from './currency.js';
+import { isTransactionActive } from './storage.js';
 
 let barChartInstance = null;
 let doughnutChartInstance = null;
@@ -21,7 +22,7 @@ export function renderReportsCharts(state, selectedMonth) {
   }
 
   state.transactions.forEach(tx => {
-    if (tx.status === 'void' || tx.type === 'transfer') return;
+    if (!isTransactionActive(tx) || tx.type === 'transfer') return;
     const txMonth = (tx.date || '').slice(0, 7);
     const bucket = months.find(m => m.key === txMonth);
     if (!bucket) return;
@@ -81,13 +82,13 @@ export function renderReportsCharts(state, selectedMonth) {
   // 2. Distribución de Gastos por Categoría (mes seleccionado)
   const catTotals = {};
   state.transactions.forEach(tx => {
-    if (tx.status === 'void' || tx.type !== 'expense') return;
+    if (!isTransactionActive(tx) || tx.type !== 'expense') return;
     if ((tx.date || '').slice(0, 7) !== selectedMonth) return;
     const acc = accMap[tx.sourceAccountId];
     const curr = acc ? acc.currency : base;
     const val = convertCurrency(tx.amount, curr, base, state.rates);
     const cat = catMap[tx.categoryId];
-    const label = cat ? `${cat.icon} ${cat.name}` : 'Sin categoría';
+    const label = cat ? cat.name : 'Sin categoría';
     catTotals[label] = (catTotals[label] || 0) + val;
   });
 

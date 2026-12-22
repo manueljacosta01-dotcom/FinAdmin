@@ -1,0 +1,51 @@
+Mejoras FinAdmin
+
+Pantalla de ingreso se mantiene igual, pero algunas mejoras
+
+-Modo Iniciar Seccion-
+En esta parte, cuando el usuario ingresa o sale de seccion se esta quedando digitados el usuarion y clave, facilitando que cualquiera que acceda a la aplicacion utilice la seecion ajena. Por tal razon, tanto en la parte de crear cuenta, iniciar seccion, una vez usuario acceda o cree una cuenta, se deben limpiar los campos automaticamente, Igual podemos agregar un boton Limpiar campos opara usuario si quiere borrar todo lo haga tambien.
+
+-Modo Crear Cuenta-
+Sistema debe indicar caracteres exigidos para crearla o digitarla
+
+*Pestaña Panel*
+Esta pantalla principal se mantiene igual, pero el boton + Nueva Cuenta debera mover a pestaña Gestion y asi mantener esta pestaña limpia, que solo sirva de informacion para usuario.
+
+*Pestaña Registrar*
+Se mantiene igual, pero se haran mejors para la categorias y beneficiarios que se explicaran mas adelante. debemos permitir que en el campo fecha el usuario pueda acceder a un menu desplgable donde pueda elegir una fecha anterior, y donde dicho movimiento debera organizarse por fecha, no por orden de registro. Si usuario registra una fecha futura, esa registro se queda pendiente como inactivo y se agrega a transacciones futuras sin afectar al balance hasta q se complete esa fecha.
+
+*Pestaña Movimientos*
+Se mantiene igual, pero podemos agregar boton para eliminar un registro por separado desde esta pnatalla o editarlo
+
+*Pestaña Presupuestos*
+Se mantiene igual.
+
+*Pestaña Reportes*
+Se mantiene igual, pero se recomienda colocar esta pestaña al final de las demas.
+
+*Pestaña Gestión*
+Habran variaciones aca.
+
+-Panel Configuración General y Moneda Base-
+-Panel  Zona de Riesgo-
+Se mantienen sin variacion
+
+-Panel Base de Datos (Respaldo e Importación)-
+Se mantiene igual pero hay que agregar que pueda manejar todas las base de datos posibles incluyendo los formatos de Money Manager Ex. que son .mmb
+
+-Gestor de Categorías y Subcategorías-
+Se mantiene el boton  Nueva Categoría y se agrega Nueo Beneficiario, los cuales mantienen sus propiedades cuando esten creados de poder borrar, editar y sus nombres ahora seran Gestor De Categoría  y Gestor De Beneficiarios.
+
+Para Gestor De Categoría, eliminaremos la opcion de icono, luego todo queda igual.
+Para Gestor De Beneficiario, No Agregar la opcion de icono, luego igual al Gestor De Categoría, pero anadiremos un boton para asignarle categoria Por Defecto y subgategoria.
+
+Esta opcion permitira, que el usuario pueda agregar o crear un beneficiario por defecto. Al igual que cuando un usuario registra una transaccion y digita un beneficiario que no este inscrito, el sistema debe preguntar, "desea agregar a este benefiaciario" el usuario decide si lo agrega o no.
+
+La propiedades del Benefiaciario son
+-Nombre
+-Categoria Por Defecto
+-Boton Editar/Guardar/Eliminar
+
+Boton Powered by netlify, debe ser movido en la parte supeior derecha, para permitir las notificaciones abajo
+En la parte del logo, puede ir en letras peque;as pero notorias By Manuel Acosta/@manyrd2023, pueden ir debajo de control financiero inteligente.
+

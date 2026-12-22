@@ -1,8 +1,13 @@
 import { formatCurrency, convertCurrency, fetchLiveRates } from './currency.js';
 import {
   uid,
+  todayStr,
+  isFutureTransaction,
+  isTransactionActive,
   loadState,
   saveState,
+  saveLocalStateOnly,
+  resetLocalStorageState,
   createDemoState,
   clearAllState,
   exportTransactionsToCSV
@@ -16,14 +21,18 @@ import {
   pullCloudState
 } from './supabase.js';
 import { renderReportsCharts } from './charts.js';
+import { importMMEXDatabase } from './mmex-import.js';
+import { generateExecutivePDFReport } from './pdf-report.js';
 
 let state = loadState();
 let currentTab = 'panel';
 let currentTxType = 'expense';
 let editingTxId = null;
 let authMode = 'login';
+let pendingBeneficiaryCandidate = null;
+let extImportedRows = [];
+let extImportedHeaders = [];
 
-// DOM Helpers
 const $ = id => document.getElementById(id);
 
 function showToast(message, type = 'success') {
@@ -35,12 +44,45 @@ function showToast(message, type = 'success') {
   setTimeout(() => toast.remove(), 3400);
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function offsetDateStr(daysOffset) {
+  const d = new Date();
+  d.setDate(d.getDate() + Number(daysOffset));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function currentMonthStr() {
+  return todayStr().slice(0, 7);
+}
+
+function sortByDateDesc(list) {
+  return [...list].sort((a, b) => {
+    const cmp = (b.date || '').localeCompare(a.date || '');
+    if (cmp !== 0) return cmp;
+    return (b.id || '').localeCompare(a.id || '');
+  });
+}
+
+function round2(n) {
+  return Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
+}
+
 function getAccountBalance(accountId) {
   const acc = state.accounts.find(a => a.id === accountId);
   if (!acc) return 0;
   let bal = Number(acc.initialBalance) || 0;
   state.transactions.forEach(tx => {
-    if (tx.status === 'void') return;
+    if (!isTransactionActive(tx)) return;
     if (tx.type === 'income' && tx.sourceAccountId === accountId) {
       bal += Number(tx.amount) || 0;
     } else if (tx.type === 'expense' && tx.sourceAccountId === accountId) {
@@ -52,15 +94,33 @@ function getAccountBalance(accountId) {
       }
     }
   });
-  return bal;
-}
-
-function currentMonthStr() {
-  return new Date().toISOString().slice(0, 7);
+  return round2(bal);
 }
 
 // ================= AUTH =================
+function updatePasswordRulesUI() {
+  const pwd = $('auth-password').value || '';
+  const lenEl = $('auth-pwd-req-len');
+  const mixEl = $('auth-pwd-req-mix');
+  const hasLen = pwd.length >= 6;
+  const hasMix = /[a-zA-Z]/.test(pwd) && /\d/.test(pwd);
+
+  lenEl.textContent = `• Mínimo 6 caracteres (${pwd.length}/6)`;
+  lenEl.className = hasLen ? 'rule-ok' : '';
+  mixEl.textContent = hasMix ? '✓ Incluye letras y números' : '• Recomendado: letras y números';
+  mixEl.className = hasMix ? 'rule-ok' : '';
+}
+
+function clearAuthForm() {
+  $('auth-form').reset();
+  $('auth-email').value = '';
+  $('auth-password').value = '';
+  $('auth-name').value = '';
+  updatePasswordRulesUI();
+}
+
 function initAuth() {
+  clearAuthForm();
   const session = getSession();
   if (session) {
     enterApp(session);
@@ -74,9 +134,20 @@ function initAuth() {
       document.querySelectorAll('.auth-tab').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       authMode = btn.dataset.authMode;
-      $('auth-name-group').classList.toggle('hidden', authMode !== 'register');
-      $('auth-submit-btn').textContent = authMode === 'login' ? 'Acceder a la Nube (Supabase)' : 'Crear Cuenta en la Nube';
+      const isReg = authMode === 'register';
+      $('auth-name-group').classList.toggle('hidden', !isReg);
+      $('auth-password-rules').classList.toggle('hidden', !isReg);
+      $('auth-name').required = isReg;
+      $('auth-submit-btn').textContent = isReg ? 'Crear Cuenta en la Nube' : 'Acceder a la Nube (Supabase)';
+      updatePasswordRulesUI();
     });
+  });
+
+  $('auth-password').addEventListener('input', updatePasswordRulesUI);
+  $('auth-clear-btn').addEventListener('click', () => {
+    clearAuthForm();
+    $('auth-email').focus();
+    showToast('Campos limpiados', 'info');
   });
 
   $('auth-form').addEventListener('submit', async e => {
@@ -84,12 +155,24 @@ function initAuth() {
     const email = $('auth-email').value.trim();
     const password = $('auth-password').value;
     const name = $('auth-name').value.trim();
+
+    if (authMode === 'register' && name.length < 3) {
+      showToast('El nombre debe tener al menos 3 caracteres.', 'error');
+      return;
+    }
+    if (password.length < 6) {
+      showToast('La contraseña requiere mínimo 6 caracteres.', 'error');
+      return;
+    }
+
     try {
       if (authMode === 'login') {
         const session = await signInCloud(email, password);
-        enterApp(session);
+        clearAuthForm();
+        await enterApp(session);
       } else {
         await signUpCloud(email, password, name);
+        clearAuthForm();
         showToast('Cuenta creada. Revisa tu correo para confirmar.', 'info');
       }
     } catch (err) {
@@ -97,14 +180,21 @@ function initAuth() {
     }
   });
 
-  $('demo-mode-btn').addEventListener('click', () => {
+  $('demo-mode-btn').addEventListener('click', async () => {
+    clearAuthForm();
     const session = startLocalDemoSession('Usuario Demo');
-    enterApp(session);
+    await enterApp(session);
     showToast('Sesión iniciada en Modo Local / Demo');
   });
 
-  $('logout-btn').addEventListener('click', () => {
-    signOut();
+  $('logout-btn').addEventListener('click', async () => {
+    const prevSession = getSession();
+    await signOut();
+    if (prevSession?.mode === 'cloud') {
+      resetLocalStorageState();
+      state = loadState();
+    }
+    clearAuthForm();
     $('app-shell').classList.add('hidden');
     $('auth-screen').classList.remove('hidden');
     showToast('Sesión cerrada', 'info');
@@ -122,8 +212,11 @@ async function enterApp(session) {
     text.textContent = 'En Línea';
     const cloudData = await pullCloudState();
     if (cloudData && cloudData.accounts) {
-      state = cloudData;
-      localStorage.setItem('finadmin_state_v1', JSON.stringify(state));
+      state = {
+        ...cloudData,
+        beneficiaries: Array.isArray(cloudData.beneficiaries) ? cloudData.beneficiaries : []
+      };
+      saveLocalStateOnly(state);
     } else {
       saveState(state);
     }
@@ -133,7 +226,6 @@ async function enterApp(session) {
   }
   renderAll();
 }
-
 
 // ================= NAVIGATION =================
 function switchTab(tabName) {
@@ -170,7 +262,7 @@ function renderAll() {
   renderGestionTab();
 }
 
-// ================= TAB 1: PANEL =================
+// ================= TAB 1: PANEL (SOLO INFORMACIÓN) =================
 function renderPanelTab() {
   const base = state.baseCurrency;
   $('hero-base-currency').textContent = base;
@@ -187,7 +279,7 @@ function renderPanelTab() {
   const accMap = Object.fromEntries(state.accounts.map(a => [a.id, a]));
 
   state.transactions.forEach(tx => {
-    if (tx.status === 'void' || tx.type === 'transfer') return;
+    if (!isTransactionActive(tx) || tx.type === 'transfer') return;
     if ((tx.date || '').slice(0, 7) !== thisMonth) return;
     const acc = accMap[tx.sourceAccountId];
     const curr = acc ? acc.currency : base;
@@ -196,19 +288,19 @@ function renderPanelTab() {
     else if (tx.type === 'expense') monthExpense += val;
   });
 
-  const monthBalance = monthIncome - monthExpense;
-  $('hero-net-worth').textContent = formatCurrency(netWorth, base);
-  $('hero-month-income').textContent = formatCurrency(monthIncome, base);
-  $('hero-month-expense').textContent = formatCurrency(monthExpense, base);
+  const monthBalance = round2(monthIncome - monthExpense);
+  $('hero-net-worth').textContent = formatCurrency(round2(netWorth), base);
+  $('hero-month-income').textContent = formatCurrency(round2(monthIncome), base);
+  $('hero-month-expense').textContent = formatCurrency(round2(monthExpense), base);
   const balEl = $('hero-month-balance');
   balEl.textContent = formatCurrency(monthBalance, base);
   balEl.className = `metric-value ${monthBalance >= 0 ? 'text-emerald' : 'text-red'}`;
 
-  // Accounts Grid
+  // Accounts Grid (Informativo)
   const grid = $('accounts-grid');
   grid.innerHTML = '';
   if (!state.accounts.length) {
-    grid.innerHTML = `<div class="card"><p class="text-muted">No hay cuentas creadas. Haz clic en "+ Nueva Cuenta".</p></div>`;
+    grid.innerHTML = `<div class="card"><p class="text-muted">No hay cuentas creadas. Ve a <strong>Gestión</strong> para agregar una cuenta.</p></div>`;
   } else {
     state.accounts.forEach(acc => {
       const bal = getAccountBalance(acc.id);
@@ -218,10 +310,10 @@ function renderPanelTab() {
       card.innerHTML = `
         <div>
           <div class="account-card-top">
-            <span class="badge badge-blue">${acc.type}</span>
-            <span class="badge badge-slate">${acc.currency}</span>
+            <span class="badge badge-blue">${escapeHtml(acc.type)}</span>
+            <span class="badge badge-slate">${escapeHtml(acc.currency)}</span>
           </div>
-          <div class="account-name">${acc.name}</div>
+          <div class="account-name">${escapeHtml(acc.name)}</div>
         </div>
         <div>
           <div class="account-balance ${bal < 0 ? 'text-red' : ''}">${formatCurrency(bal, acc.currency)}</div>
@@ -229,7 +321,6 @@ function renderPanelTab() {
         </div>
         <div class="account-card-actions">
           <button type="button" class="btn-link view-acc-tx" data-acc-id="${acc.id}">Ver Movimientos →</button>
-          <button type="button" class="icon-btn edit-acc-btn" data-acc-id="${acc.id}" title="Editar cuenta">✏️</button>
         </div>
       `;
       grid.appendChild(card);
@@ -243,36 +334,53 @@ function renderPanelTab() {
     });
   });
 
-  grid.querySelectorAll('.edit-acc-btn').forEach(btn => {
-    btn.addEventListener('click', () => openAccountModal(btn.dataset.accId));
-  });
-
-  // Recurring
+  // Transacciones Futuras (inactivas) + Recurrentes Próximas
   const recList = $('recurring-list');
   recList.innerHTML = '';
-  if (!state.recurring.length) {
-    recList.innerHTML = '<p class="text-muted">Sin transacciones recurrentes próximas.</p>';
+  const futureTxs = state.transactions
+    .filter(tx => tx.status !== 'void' && isFutureTransaction(tx))
+    .map(tx => {
+      const acc = accMap[tx.sourceAccountId];
+      return {
+        title: tx.payee || (tx.type === 'transfer' ? 'Transferencia Futura' : 'Movimiento Futuro'),
+        dueDate: tx.date,
+        amount: tx.amount,
+        currency: acc ? acc.currency : base,
+        type: tx.type,
+        tag: 'Programada · Inactiva'
+      };
+    });
+
+  const combinedUpcoming = [
+    ...futureTxs,
+    ...state.recurring.map(r => ({ ...r, tag: 'Recurrente' }))
+  ].sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+
+  if (!combinedUpcoming.length) {
+    recList.innerHTML = '<p class="text-muted">Sin transacciones futuras ni recurrentes próximas.</p>';
   } else {
-    state.recurring.forEach(r => {
+    combinedUpcoming.forEach(r => {
+      const colorClass = r.type === 'income' ? 'text-emerald' : r.type === 'expense' ? 'text-red' : 'text-blue';
+      const sign = r.type === 'income' ? '+' : r.type === 'expense' ? '-' : '⇄ ';
       const item = document.createElement('div');
       item.className = 'mini-item';
       item.innerHTML = `
         <div class="mini-item-left">
-          <span class="mini-item-title">${r.title}</span>
-          <span class="mini-item-sub">Vence: ${r.dueDate}</span>
+          <span class="mini-item-title">${escapeHtml(r.title)} <span class="badge badge-amber" style="margin-left:6px;">${r.tag}</span></span>
+          <span class="mini-item-sub">Fecha: ${r.dueDate}</span>
         </div>
-        <span class="${r.type === 'income' ? 'text-emerald' : 'text-red'}" style="font-weight:700;">
-          ${r.type === 'income' ? '+' : '-'}${formatCurrency(r.amount, r.currency)}
+        <span class="${colorClass}" style="font-weight:700;">
+          ${sign}${formatCurrency(r.amount, r.currency)}
         </span>
       `;
       recList.appendChild(item);
     });
   }
 
-  // Last 5 transactions
+  // Últimos 5 movimientos activos ordenados cronológicamente por fecha
   const recentList = $('recent-tx-list');
   recentList.innerHTML = '';
-  const sorted = [...state.transactions].sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 5);
+  const sorted = sortByDateDesc(state.transactions.filter(tx => !isFutureTransaction(tx))).slice(0, 5);
   if (!sorted.length) {
     recentList.innerHTML = '<p class="text-muted">No hay movimientos registrados.</p>';
   } else {
@@ -285,8 +393,8 @@ function renderPanelTab() {
       item.className = 'mini-item';
       item.innerHTML = `
         <div class="mini-item-left">
-          <span class="mini-item-title">${tx.payee || (tx.type === 'transfer' ? 'Transferencia' : 'Sin beneficiario')}</span>
-          <span class="mini-item-sub">${tx.date} · ${acc ? acc.name : 'Cuenta'}</span>
+          <span class="mini-item-title">${escapeHtml(tx.payee || (tx.type === 'transfer' ? 'Transferencia' : 'Sin beneficiario'))}</span>
+          <span class="mini-item-sub">${tx.date} · ${escapeHtml(acc ? acc.name : 'Cuenta')}</span>
         </div>
         <span class="${colorClass}" style="font-weight:700;">${sign}${formatCurrency(tx.amount, curr)}</span>
       `;
@@ -317,6 +425,23 @@ function openAccountModal(accountId = null) {
 }
 
 // ================= TAB 2: REGISTRAR =================
+function populatePayeesDatalist() {
+  const dl = $('tx-payees-datalist');
+  if (!dl) return;
+  dl.innerHTML = '';
+  (state.beneficiaries || []).forEach(b => {
+    const opt = document.createElement('option');
+    opt.value = b.name;
+    dl.appendChild(opt);
+  });
+}
+
+function updateFutureDateNotice() {
+  const val = $('tx-date').value;
+  const isFut = Boolean(val && val > todayStr());
+  $('tx-future-notice').classList.toggle('hidden', !isFut);
+}
+
 function populateRegisterForm() {
   const srcSelect = $('tx-source-account');
   const dstSelect = $('tx-dest-account');
@@ -327,10 +452,8 @@ function populateRegisterForm() {
   dstSelect.innerHTML = '';
 
   state.accounts.forEach(acc => {
-    const opt1 = new Option(`${acc.name} (${acc.currency})`, acc.id);
-    const opt2 = new Option(`${acc.name} (${acc.currency})`, acc.id);
-    srcSelect.add(opt1);
-    dstSelect.add(opt2);
+    srcSelect.add(new Option(`${acc.name} (${acc.currency})`, acc.id));
+    dstSelect.add(new Option(`${acc.name} (${acc.currency})`, acc.id));
   });
 
   if (prevSrc && state.accounts.some(a => a.id === prevSrc)) srcSelect.value = prevSrc;
@@ -338,11 +461,14 @@ function populateRegisterForm() {
   else if (state.accounts.length > 1) dstSelect.selectedIndex = 1;
 
   if (!$('tx-date').value) {
-    $('tx-date').value = new Date().toISOString().slice(0, 10);
+    $('tx-date').value = todayStr();
+    $('tx-date-preset').value = '0';
   }
 
   populateCategoriesSelect();
+  populatePayeesDatalist();
   updateTransferFxUI();
+  updateFutureDateNotice();
 }
 
 function populateCategoriesSelect() {
@@ -350,7 +476,7 @@ function populateCategoriesSelect() {
   const cats = state.categories.filter(c => c.type === (currentTxType === 'income' ? 'income' : 'expense'));
   catSelect.innerHTML = '';
   cats.forEach(c => {
-    catSelect.add(new Option(`${c.icon} ${c.name}`, c.id));
+    catSelect.add(new Option(c.name, c.id));
   });
   populateSubcategoriesSelect();
 }
@@ -362,6 +488,47 @@ function populateSubcategoriesSelect() {
   subSelect.innerHTML = '<option value="">— General —</option>';
   if (cat && Array.isArray(cat.subcategories)) {
     cat.subcategories.forEach(s => subSelect.add(new Option(s, s)));
+  }
+}
+
+function applyBeneficiaryDefaults() {
+  const hint = $('tx-payee-autofill-hint');
+  const name = ($('tx-payee').value || '').trim().toLowerCase();
+  if (!name || currentTxType === 'transfer') {
+    hint.classList.add('hidden');
+    return;
+  }
+
+  const ben = (state.beneficiaries || []).find(b => b.name.toLowerCase() === name);
+  if (!ben || !ben.defaultCategoryId) {
+    hint.classList.add('hidden');
+    return;
+  }
+
+  const cat = state.categories.find(c => c.id === ben.defaultCategoryId);
+  if (!cat) {
+    hint.classList.add('hidden');
+    return;
+  }
+
+  // Si la categoría por defecto corresponde a otro tipo, cambiar automáticamente la pestaña de tipo si no estamos editando
+  if (cat.type !== currentTxType && !editingTxId) {
+    currentTxType = cat.type;
+    document.querySelectorAll('.tx-type-tab').forEach(t => t.classList.toggle('active', t.dataset.txType === currentTxType));
+    populateCategoriesSelect();
+    updateTransferFxUI();
+  }
+
+  if (Array.from($('tx-category').options).some(o => o.value === cat.id)) {
+    $('tx-category').value = cat.id;
+    populateSubcategoriesSelect();
+    if (ben.defaultSubcategory && Array.from($('tx-subcategory').options).some(o => o.value === ben.defaultSubcategory)) {
+      $('tx-subcategory').value = ben.defaultSubcategory;
+    }
+    hint.textContent = `✓ Categoría predeterminada aplicada: ${cat.name}${ben.defaultSubcategory ? ' / ' + ben.defaultSubcategory : ''}`;
+    hint.classList.remove('hidden');
+  } else {
+    hint.classList.add('hidden');
   }
 }
 
@@ -387,8 +554,43 @@ function updateTransferFxUI() {
 }
 
 // ================= TAB 3: MOVIMIENTOS =================
+function initColumnResizers(tableId = 'movimientos-table') {
+  const table = $(tableId);
+  if (!table) return;
+  const headers = table.querySelectorAll('thead th');
+  headers.forEach(th => {
+    if (th.querySelector('.col-resizer')) return;
+    const resizer = document.createElement('div');
+    resizer.className = 'col-resizer';
+    th.appendChild(resizer);
+
+    let startX = 0;
+    let startWidth = 0;
+
+    const onMouseMove = e => {
+      const nextWidth = Math.max(70, startWidth + (e.pageX - startX));
+      th.style.width = `${nextWidth}px`;
+      th.style.minWidth = `${nextWidth}px`;
+    };
+
+    const onMouseUp = () => {
+      resizer.classList.remove('resizing');
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+
+    resizer.addEventListener('mousedown', e => {
+      e.preventDefault();
+      startX = e.pageX;
+      startWidth = th.offsetWidth;
+      resizer.classList.add('resizing');
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  });
+}
+
 function renderTransactionsTab() {
-  // Populate filter dropdowns
   const fAcc = $('filter-account');
   const fCat = $('filter-category');
   const prevAcc = fAcc.value || 'ALL';
@@ -396,11 +598,11 @@ function renderTransactionsTab() {
 
   fAcc.innerHTML = '<option value="ALL">Todas las cuentas</option>';
   state.accounts.forEach(a => fAcc.add(new Option(`${a.name} (${a.currency})`, a.id)));
-  fAcc.value = prevAcc;
+  fAcc.value = Array.from(fAcc.options).some(o => o.value === prevAcc) ? prevAcc : 'ALL';
 
   fCat.innerHTML = '<option value="ALL">Todas las categorías</option>';
-  state.categories.forEach(c => fCat.add(new Option(`${c.icon} ${c.name}`, c.id)));
-  fCat.value = prevCat;
+  state.categories.forEach(c => fCat.add(new Option(c.name, c.id)));
+  fCat.value = Array.from(fCat.options).some(o => o.value === prevCat) ? prevCat : 'ALL';
 
   const search = ($('filter-search').value || '').toLowerCase();
   const accFilter = fAcc.value;
@@ -413,29 +615,31 @@ function renderTransactionsTab() {
   const accMap = Object.fromEntries(state.accounts.map(a => [a.id, a]));
   const catMap = Object.fromEntries(state.categories.map(c => [c.id, c]));
 
-  const filtered = state.transactions.filter(tx => {
-    const srcAcc = accMap[tx.sourceAccountId];
-    const curr = srcAcc ? srcAcc.currency : state.baseCurrency;
-    if (accFilter !== 'ALL' && tx.sourceAccountId !== accFilter && tx.destAccountId !== accFilter) return false;
-    if (catFilter !== 'ALL' && tx.categoryId !== catFilter) return false;
-    if (currFilter !== 'ALL' && curr !== currFilter) return false;
-    if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
-    if (fromDate && tx.date < fromDate) return false;
-    if (toDate && tx.date > toDate) return false;
-    if (search) {
-      const catName = tx.categoryId && catMap[tx.categoryId] ? catMap[tx.categoryId].name : '';
-      const hay = `${tx.payee || ''} ${tx.note || ''} ${catName} ${tx.subcategory || ''}`.toLowerCase();
-      if (!hay.includes(search)) return false;
-    }
-    return true;
-  }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const filtered = sortByDateDesc(
+    state.transactions.filter(tx => {
+      const srcAcc = accMap[tx.sourceAccountId];
+      const curr = srcAcc ? srcAcc.currency : state.baseCurrency;
+      if (accFilter !== 'ALL' && tx.sourceAccountId !== accFilter && tx.destAccountId !== accFilter) return false;
+      if (catFilter !== 'ALL' && tx.categoryId !== catFilter) return false;
+      if (currFilter !== 'ALL' && curr !== currFilter) return false;
+      if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
+      if (fromDate && tx.date < fromDate) return false;
+      if (toDate && tx.date > toDate) return false;
+      if (search) {
+        const catName = tx.categoryId && catMap[tx.categoryId] ? catMap[tx.categoryId].name : '';
+        const hay = `${tx.payee || ''} ${tx.note || ''} ${catName} ${tx.subcategory || ''}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    })
+  );
 
   let sumInc = 0;
   let sumExp = 0;
   const base = state.baseCurrency;
 
   filtered.forEach(tx => {
-    if (tx.status === 'void' || tx.type === 'transfer') return;
+    if (!isTransactionActive(tx) || tx.type === 'transfer') return;
     const srcAcc = accMap[tx.sourceAccountId];
     const curr = srcAcc ? srcAcc.currency : base;
     const val = convertCurrency(tx.amount, curr, base, state.rates);
@@ -454,6 +658,7 @@ function renderTransactionsTab() {
   tbody.innerHTML = '';
   if (!filtered.length) {
     tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 28px; color: var(--text-secondary);">No se encontraron movimientos con los filtros actuales.</td></tr>`;
+    initColumnResizers('movimientos-table');
     return;
   }
 
@@ -462,6 +667,7 @@ function renderTransactionsTab() {
     const dstAcc = tx.destAccountId ? accMap[tx.destAccountId] : null;
     const curr = srcAcc ? srcAcc.currency : base;
     const cat = tx.categoryId ? catMap[tx.categoryId] : null;
+    const future = isFutureTransaction(tx);
 
     const typeBadge = tx.type === 'income'
       ? '<span class="badge badge-emerald">Ingreso</span>'
@@ -469,32 +675,38 @@ function renderTransactionsTab() {
         ? '<span class="badge badge-red">Gasto</span>'
         : '<span class="badge badge-blue">Transferencia</span>';
 
-    const statusBadge = tx.status === 'reconciled'
-      ? '<span class="badge badge-emerald">Conciliado</span>'
-      : tx.status === 'pending'
-        ? '<span class="badge badge-amber">Pendiente</span>'
-        : '<span class="badge badge-slate">Nulo</span>';
+    const statusBadge = future
+      ? '<span class="badge badge-amber" title="Fecha futura: programada e inactiva hasta cumplirse la fecha">Programada · Inactiva</span>'
+      : tx.status === 'reconciled'
+        ? '<span class="badge badge-emerald">Conciliado</span>'
+        : tx.status === 'pending'
+          ? '<span class="badge badge-amber">Pendiente</span>'
+          : '<span class="badge badge-slate">Nulo</span>';
 
     const amountClass = tx.type === 'income' ? 'text-emerald' : tx.type === 'expense' ? 'text-red' : 'text-blue';
     const sign = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '⇄ ';
+    const accDisplay = `${srcAcc ? srcAcc.name : '—'}${dstAcc ? ` → ${dstAcc.name}` : ''}`;
+    const catDisplay = cat ? cat.name : '—';
+    const payeeText = tx.payee || '—';
+    const noteText = tx.note || '';
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td>${tx.date}</td>
+      <td>${escapeHtml(tx.date)}</td>
       <td>${typeBadge}</td>
-      <td>${srcAcc ? srcAcc.name : '—'}${dstAcc ? ` → ${dstAcc.name}` : ''}</td>
-      <td>${cat ? `${cat.icon} ${cat.name}` : '—'}${tx.subcategory ? `<div class="mini-item-sub">${tx.subcategory}</div>` : ''}</td>
-      <td>
-        <div style="font-weight:600;">${tx.payee || '—'}</div>
-        ${tx.note ? `<div class="mini-item-sub">${tx.note}</div>` : ''}
+      <td class="cell-ellipsis" title="${escapeHtml(accDisplay)}">${escapeHtml(accDisplay)}</td>
+      <td title="${escapeHtml(catDisplay + (tx.subcategory ? ' / ' + tx.subcategory : ''))}">${escapeHtml(catDisplay)}${tx.subcategory ? `<div class="mini-item-sub">${escapeHtml(tx.subcategory)}</div>` : ''}</td>
+      <td title="${escapeHtml(payeeText + (noteText ? ' — ' + noteText : ''))}">
+        <div class="cell-ellipsis" style="font-weight:600;">${escapeHtml(payeeText)}</div>
+        ${noteText ? `<div class="mini-item-sub cell-ellipsis">${escapeHtml(noteText)}</div>` : ''}
       </td>
       <td>${statusBadge}</td>
-      <td class="text-right ${amountClass}" style="font-weight:700;">${sign}${formatCurrency(tx.amount, curr)}</td>
+      <td class="text-right ${amountClass}" style="font-weight:700; white-space:nowrap;">${sign}${formatCurrency(tx.amount, curr)}</td>
       <td class="text-right">
         <div class="action-btns">
-          <button type="button" class="icon-btn toggle-rec-btn" data-id="${tx.id}" title="Conciliar">✓</button>
-          <button type="button" class="icon-btn edit-tx-btn" data-id="${tx.id}" title="Editar">✏️</button>
-          <button type="button" class="icon-btn del-tx-btn" data-id="${tx.id}" title="Eliminar">🗑️</button>
+          <button type="button" class="icon-btn toggle-rec-btn" data-id="${tx.id}" title="Conciliar / Pendiente">✓</button>
+          <button type="button" class="icon-btn edit-tx-btn" data-id="${tx.id}" title="Editar movimiento">✏️</button>
+          <button type="button" class="icon-btn del-tx-btn" data-id="${tx.id}" title="Eliminar movimiento">🗑️</button>
         </div>
       </td>
     `;
@@ -505,10 +717,13 @@ function renderTransactionsTab() {
     b.addEventListener('click', () => {
       const tx = state.transactions.find(t => t.id === b.dataset.id);
       if (!tx) return;
+      if (isFutureTransaction(tx)) {
+        showToast('Este movimiento es programado a fecha futura y permanecerá inactivo hasta esa fecha.', 'info');
+        return;
+      }
       tx.status = tx.status === 'reconciled' ? 'pending' : 'reconciled';
       saveState(state);
-      renderTransactionsTab();
-      renderPanelTab();
+      renderAll();
       showToast('Estado actualizado');
     });
   });
@@ -521,6 +736,7 @@ function renderTransactionsTab() {
       currentTxType = tx.type;
       document.querySelectorAll('.tx-type-tab').forEach(t => t.classList.toggle('active', t.dataset.txType === tx.type));
       switchTab('registrar');
+      $('tx-payee-autofill-hint').classList.add('hidden');
       $('tx-source-account').value = tx.sourceAccountId;
       if (tx.destAccountId) $('tx-dest-account').value = tx.destAccountId;
       $('tx-amount').value = tx.amount;
@@ -529,24 +745,37 @@ function renderTransactionsTab() {
       if (tx.subcategory) $('tx-subcategory').value = tx.subcategory;
       $('tx-payee').value = tx.payee || '';
       $('tx-date').value = tx.date;
+      $('tx-date-preset').value = 'custom';
       $('tx-status').value = tx.status;
       $('tx-note').value = tx.note || '';
       updateTransferFxUI();
-      if (tx.receivedAmount) $('tx-received-amount').value = tx.receivedAmount;
+      updateFutureDateNotice();
+      if (tx.receivedAmount !== null && tx.receivedAmount !== undefined) {
+        $('tx-received-amount').value = tx.receivedAmount;
+      }
       $('tx-submit-btn').textContent = 'Actualizar Movimiento';
+      $('tx-cancel-edit-btn').classList.remove('hidden');
     });
   });
 
   tbody.querySelectorAll('.del-tx-btn').forEach(b => {
     b.addEventListener('click', () => {
       if (!confirm('¿Eliminar este movimiento?')) return;
-      state.transactions = state.transactions.filter(t => t.id !== b.dataset.id);
+      const deletedId = b.dataset.id;
+      state.transactions = state.transactions.filter(t => t.id !== deletedId);
+      if (editingTxId === deletedId) {
+        editingTxId = null;
+        $('register-form').reset();
+        $('tx-submit-btn').textContent = 'Guardar Movimiento';
+        $('tx-cancel-edit-btn').classList.add('hidden');
+      }
       saveState(state);
-      renderTransactionsTab();
-      renderPanelTab();
-      showToast('Movimiento eliminado', 'info');
+      renderAll();
+      showToast('Movimiento eliminado y balances recalculados', 'info');
     });
   });
+
+  initColumnResizers('movimientos-table');
 }
 
 // ================= TAB 4: PRESUPUESTOS =================
@@ -566,7 +795,7 @@ function renderBudgetsTab() {
     const limit = Number(state.budgets[cat.id]) || 0;
     let spent = 0;
     state.transactions.forEach(tx => {
-      if (tx.status === 'void' || tx.type !== 'expense') return;
+      if (!isTransactionActive(tx) || tx.type !== 'expense') return;
       if (tx.categoryId !== cat.id) return;
       if ((tx.date || '').slice(0, 7) !== selectedMonth) return;
       const acc = accMap[tx.sourceAccountId];
@@ -583,7 +812,7 @@ function renderBudgetsTab() {
     card.className = 'budget-card';
     card.innerHTML = `
       <div class="budget-top">
-        <div class="budget-cat-name"><span>${cat.icon}</span><span>${cat.name}</span></div>
+        <div class="budget-cat-name"><span>${escapeHtml(cat.name)}</span></div>
         <span class="badge ${rawPct >= 100 ? 'badge-red' : rawPct >= 75 ? 'badge-amber' : 'badge-emerald'}">
           ${limit > 0 ? `${rawPct.toFixed(0)}%` : 'Sin límite'}
         </span>
@@ -631,7 +860,7 @@ function renderReportsTab() {
   const catTotals = {};
 
   state.transactions.forEach(tx => {
-    if (tx.status === 'void' || tx.type === 'transfer') return;
+    if (!isTransactionActive(tx) || tx.type === 'transfer') return;
     if ((tx.date || '').slice(0, 7) !== selectedMonth) return;
     const acc = accMap[tx.sourceAccountId];
     const curr = acc ? acc.currency : base;
@@ -640,7 +869,7 @@ function renderReportsTab() {
     else if (tx.type === 'expense') {
       monthExp += val;
       const cat = catMap[tx.categoryId];
-      const key = cat ? `${cat.icon} ${cat.name}` : 'Sin categoría';
+      const key = cat ? cat.name : 'Sin categoría';
       catTotals[key] = (catTotals[key] || 0) + val;
     }
   });
@@ -655,7 +884,7 @@ function renderReportsTab() {
       const item = document.createElement('div');
       item.className = 'top-cat-item';
       item.innerHTML = `
-        <span><strong>#${idx + 1}</strong> ${name}</span>
+        <span><strong>#${idx + 1}</strong> ${escapeHtml(name)}</span>
         <span class="text-red" style="font-weight:700;">${formatCurrency(total, base)}</span>
       `;
       topList.appendChild(item);
@@ -678,6 +907,44 @@ function renderGestionTab() {
   $('rate-eur-usd').value = state.rates.EUR_USD;
   $('rates-last-updated').textContent = `Última actualización: ${state.rates.lastUpdated || 'Caché local'}`;
 
+  // Gestor de Cuentas
+  const accList = $('accounts-manager-list');
+  accList.innerHTML = '';
+  if (!state.accounts.length) {
+    accList.innerHTML = '<p class="text-muted">Sin cuentas registradas.</p>';
+  } else {
+    state.accounts.forEach(acc => {
+      const bal = getAccountBalance(acc.id);
+      const item = document.createElement('div');
+      item.className = 'cat-manager-item';
+      item.innerHTML = `
+        <div>
+          <div style="font-weight:600;">${escapeHtml(acc.name)} <span class="badge badge-blue">${escapeHtml(acc.currency)}</span></div>
+          <div class="mini-item-sub">${escapeHtml(acc.type)} · Saldo: ${formatCurrency(bal, acc.currency)}</div>
+        </div>
+        <div class="action-btns">
+          <button type="button" class="icon-btn edit-acc-mgr-btn" data-id="${acc.id}" title="Editar cuenta">✏️</button>
+          <button type="button" class="icon-btn del-acc-mgr-btn" data-id="${acc.id}" title="Eliminar cuenta">🗑️</button>
+        </div>
+      `;
+      accList.appendChild(item);
+    });
+  }
+
+  accList.querySelectorAll('.edit-acc-mgr-btn').forEach(b => {
+    b.addEventListener('click', () => openAccountModal(b.dataset.id));
+  });
+  accList.querySelectorAll('.del-acc-mgr-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      if (!confirm('¿Eliminar esta cuenta? Sus movimientos asociados permanecerán en el historial.')) return;
+      state.accounts = state.accounts.filter(a => a.id !== b.dataset.id);
+      saveState(state);
+      renderAll();
+      showToast('Cuenta eliminada', 'info');
+    });
+  });
+
+  // Gestor De Categoría (sin ícono)
   const list = $('categories-manager-list');
   list.innerHTML = '';
   state.categories.forEach(cat => {
@@ -685,12 +952,12 @@ function renderGestionTab() {
     item.className = 'cat-manager-item';
     item.innerHTML = `
       <div>
-        <div style="font-weight:600;">${cat.icon} ${cat.name} <span class="badge ${cat.type === 'income' ? 'badge-emerald' : 'badge-red'}">${cat.type === 'income' ? 'Ingreso' : 'Gasto'}</span></div>
-        <div class="mini-item-sub">${(cat.subcategories || []).join(', ') || 'Sin subcategorías'}</div>
+        <div style="font-weight:600;">${escapeHtml(cat.name)} <span class="badge ${cat.type === 'income' ? 'badge-emerald' : 'badge-red'}">${cat.type === 'income' ? 'Ingreso' : 'Gasto'}</span></div>
+        <div class="mini-item-sub">${(cat.subcategories || []).map(escapeHtml).join(', ') || 'Sin subcategorías'}</div>
       </div>
       <div class="action-btns">
-        <button type="button" class="icon-btn edit-cat-btn" data-id="${cat.id}">✏️</button>
-        <button type="button" class="icon-btn del-cat-btn" data-id="${cat.id}">🗑️</button>
+        <button type="button" class="icon-btn edit-cat-btn" data-id="${cat.id}" title="Editar categoría">✏️</button>
+        <button type="button" class="icon-btn del-cat-btn" data-id="${cat.id}" title="Eliminar categoría">🗑️</button>
       </div>
     `;
     list.appendChild(item);
@@ -702,10 +969,65 @@ function renderGestionTab() {
   list.querySelectorAll('.del-cat-btn').forEach(b => {
     b.addEventListener('click', () => {
       if (!confirm('¿Eliminar esta categoría?')) return;
-      state.categories = state.categories.filter(c => c.id !== b.dataset.id);
+      const delId = b.dataset.id;
+      state.categories = state.categories.filter(c => c.id !== delId);
+      if (state.budgets && state.budgets[delId] !== undefined) {
+        delete state.budgets[delId];
+      }
+      if (Array.isArray(state.beneficiaries)) {
+        state.beneficiaries = state.beneficiaries.map(ben =>
+          ben.defaultCategoryId === delId
+            ? { ...ben, defaultCategoryId: '', defaultSubcategory: '' }
+            : ben
+        );
+      }
       saveState(state);
-      renderGestionTab();
+      renderAll();
       showToast('Categoría eliminada', 'info');
+    });
+  });
+
+  // Gestor De Beneficiarios (sin ícono, con categoría y subcategoría por defecto)
+  const benList = $('beneficiaries-manager-list');
+  benList.innerHTML = '';
+  const catMap = Object.fromEntries(state.categories.map(c => [c.id, c]));
+  const beneficiaries = state.beneficiaries || [];
+
+  if (!beneficiaries.length) {
+    benList.innerHTML = '<p class="text-muted">Sin beneficiarios registrados.</p>';
+  } else {
+    beneficiaries.forEach(ben => {
+      const cat = catMap[ben.defaultCategoryId];
+      const catText = cat
+        ? `${cat.name}${ben.defaultSubcategory ? ` / ${ben.defaultSubcategory}` : ''}`
+        : 'Sin categoría por defecto';
+      const item = document.createElement('div');
+      item.className = 'cat-manager-item';
+      item.innerHTML = `
+        <div>
+          <div style="font-weight:600;">${escapeHtml(ben.name)}</div>
+          <div class="mini-item-sub">Por defecto: ${escapeHtml(catText)}</div>
+        </div>
+        <div class="action-btns">
+          <button type="button" class="btn btn-secondary btn-sm assign-ben-btn" data-id="${ben.id}" title="Asignar categoría y subcategoría por defecto">Categoría</button>
+          <button type="button" class="icon-btn edit-ben-btn" data-id="${ben.id}" title="Editar beneficiario">✏️</button>
+          <button type="button" class="icon-btn del-ben-btn" data-id="${ben.id}" title="Eliminar beneficiario">🗑️</button>
+        </div>
+      `;
+      benList.appendChild(item);
+    });
+  }
+
+  benList.querySelectorAll('.assign-ben-btn, .edit-ben-btn').forEach(b => {
+    b.addEventListener('click', () => openBeneficiaryModal(b.dataset.id));
+  });
+  benList.querySelectorAll('.del-ben-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      if (!confirm('¿Eliminar este beneficiario?')) return;
+      state.beneficiaries = (state.beneficiaries || []).filter(x => x.id !== b.dataset.id);
+      saveState(state);
+      renderAll();
+      showToast('Beneficiario eliminado', 'info');
     });
   });
 }
@@ -718,16 +1040,73 @@ function openCategoryModal(catId = null) {
     $('category-modal-title').textContent = 'Editar Categoría';
     $('cat-id').value = cat.id;
     $('cat-name').value = cat.name;
-    $('cat-icon').value = cat.icon;
     $('cat-type').value = cat.type;
     $('cat-subcategories').value = (cat.subcategories || []).join(', ');
   } else {
     $('category-modal-title').textContent = 'Nueva Categoría';
     $('category-form').reset();
     $('cat-id').value = '';
-    $('cat-icon').value = '🏷️';
   }
   modal.classList.remove('hidden');
+}
+
+function populateBeneficiaryModalSubcategories(selectedSub = '') {
+  const catId = $('ben-default-category').value;
+  const subSel = $('ben-default-subcategory');
+  subSel.innerHTML = '<option value="">— General —</option>';
+  const cat = state.categories.find(c => c.id === catId);
+  if (cat && Array.isArray(cat.subcategories)) {
+    cat.subcategories.forEach(s => subSel.add(new Option(s, s)));
+  }
+  if (selectedSub && Array.from(subSel.options).some(o => o.value === selectedSub)) {
+    subSel.value = selectedSub;
+  }
+}
+
+function openBeneficiaryModal(benId = null) {
+  const catSel = $('ben-default-category');
+  catSel.innerHTML = '<option value="">— Sin categoría por defecto —</option>';
+  state.categories.forEach(c => {
+    catSel.add(new Option(`${c.name} (${c.type === 'income' ? 'Ingreso' : 'Gasto'})`, c.id));
+  });
+
+  if (benId) {
+    const ben = (state.beneficiaries || []).find(b => b.id === benId);
+    if (!ben) return;
+    $('beneficiary-modal-title').textContent = 'Editar Beneficiario';
+    $('ben-id').value = ben.id;
+    $('ben-name').value = ben.name;
+    catSel.value = ben.defaultCategoryId || '';
+    populateBeneficiaryModalSubcategories(ben.defaultSubcategory || '');
+  } else {
+    $('beneficiary-modal-title').textContent = 'Nuevo Beneficiario';
+    $('beneficiary-form').reset();
+    $('ben-id').value = '';
+    populateBeneficiaryModalSubcategories();
+  }
+  $('beneficiary-modal').classList.remove('hidden');
+}
+
+// ================= SPREADSHEET IMPORTER =================
+function extParseNum(v) {
+  if (typeof v === 'number') return v;
+  let s = String(v || '').replace(/[^\d.,\-]/g, '').trim();
+  if (s.includes(',') && s.includes('.')) {
+    s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  } else if (s.includes(',')) {
+    s = s.split(',').pop().length === 2 ? s.replace(',', '.') : s.replace(/,/g, '');
+  }
+  return parseFloat(s) || 0;
+}
+
+function extParseDate(v) {
+  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+  const s = String(v || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  const d = new Date(s);
+  return !isNaN(d) ? d.toISOString().slice(0, 10) : todayStr();
 }
 
 // ================= EVENT LISTENERS =================
@@ -782,11 +1161,37 @@ function bindEvents() {
   $('tx-dest-account').addEventListener('change', updateTransferFxUI);
   $('tx-amount').addEventListener('input', updateTransferFxUI);
   $('tx-category').addEventListener('change', populateSubcategoriesSelect);
+  $('tx-payee').addEventListener('input', applyBeneficiaryDefaults);
+  $('tx-payee').addEventListener('change', applyBeneficiaryDefaults);
+
+  $('tx-date-preset').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v !== 'custom') {
+      $('tx-date').value = offsetDateStr(Number(v));
+      updateFutureDateNotice();
+    }
+  });
+
+  $('tx-date').addEventListener('change', () => {
+    $('tx-date-preset').value = 'custom';
+    updateFutureDateNotice();
+  });
+
+  $('tx-cancel-edit-btn').addEventListener('click', () => {
+    editingTxId = null;
+    $('register-form').reset();
+    $('tx-date').value = todayStr();
+    $('tx-date-preset').value = '0';
+    $('tx-submit-btn').textContent = 'Guardar Movimiento';
+    $('tx-cancel-edit-btn').classList.add('hidden');
+    $('tx-payee-autofill-hint').classList.add('hidden');
+    updateFutureDateNotice();
+  });
 
   $('register-form').addEventListener('submit', e => {
     e.preventDefault();
     if (!state.accounts.length) {
-      showToast('Crea al menos una cuenta primero', 'error');
+      showToast('Crea al menos una cuenta en Gestión primero', 'error');
       return;
     }
     const srcId = $('tx-source-account').value;
@@ -795,6 +1200,12 @@ function bindEvents() {
       showToast('La cuenta origen y destino no pueden ser la misma', 'error');
       return;
     }
+
+    const txDate = $('tx-date').value || todayStr();
+    const isFut = txDate > todayStr();
+    const payeeName = $('tx-payee').value.trim();
+    const catId = currentTxType === 'transfer' ? null : ($('tx-category').value || null);
+    const subcat = currentTxType === 'transfer' ? '' : $('tx-subcategory').value;
 
     const tx = {
       id: editingTxId || uid('tx'),
@@ -805,32 +1216,75 @@ function bindEvents() {
       receivedAmount: currentTxType === 'transfer' && !$('transfer-fx-box').classList.contains('hidden')
         ? Number($('tx-received-amount').value) || Number($('tx-amount').value)
         : null,
-      categoryId: currentTxType === 'transfer' ? null : $('tx-category').value,
-      subcategory: currentTxType === 'transfer' ? '' : $('tx-subcategory').value,
-      payee: $('tx-payee').value.trim(),
-      date: $('tx-date').value,
-      status: $('tx-status').value,
+      categoryId: catId,
+      subcategory: subcat,
+      payee: payeeName,
+      date: txDate,
+      status: isFut ? 'pending' : $('tx-status').value,
       note: $('tx-note').value.trim()
     };
 
     if (editingTxId) {
       const idx = state.transactions.findIndex(t => t.id === editingTxId);
       if (idx !== -1) state.transactions[idx] = tx;
+      state.transactions = sortByDateDesc(state.transactions);
       editingTxId = null;
       $('tx-submit-btn').textContent = 'Guardar Movimiento';
-      showToast('Movimiento actualizado');
+      $('tx-cancel-edit-btn').classList.add('hidden');
+      showToast(isFut ? 'Movimiento actualizado como programado (inactivo hasta su fecha)' : 'Movimiento actualizado');
     } else {
-      state.transactions.unshift(tx);
-      showToast('Movimiento guardado');
+      state.transactions.push(tx);
+      state.transactions = sortByDateDesc(state.transactions);
+      showToast(isFut ? 'Movimiento futuro programado (inactivo hasta su fecha)' : 'Movimiento guardado');
     }
 
     saveState(state);
+
+    // Verificar si el beneficiario no existe para preguntar si desea agregarlo
+    if (currentTxType !== 'transfer' && payeeName) {
+      const exists = (state.beneficiaries || []).some(b => b.name.toLowerCase() === payeeName.toLowerCase());
+      if (!exists) {
+        pendingBeneficiaryCandidate = {
+          name: payeeName,
+          defaultCategoryId: catId || '',
+          defaultSubcategory: subcat || ''
+        };
+        const catObj = state.categories.find(c => c.id === catId);
+        $('ask-ben-name').textContent = payeeName;
+        $('ask-ben-cat-info').textContent = catObj
+          ? `Categoría por defecto: ${catObj.name}${subcat ? ' / ' + subcat : ''}`
+          : 'Sin categoría seleccionada';
+        $('ask-beneficiary-modal').classList.remove('hidden');
+      }
+    }
+
     $('tx-amount').value = '';
     $('tx-payee').value = '';
     $('tx-note').value = '';
     $('tx-received-amount').value = '';
+    $('tx-payee-autofill-hint').classList.add('hidden');
     $('tx-amount').focus();
-    renderPanelTab();
+    renderAll();
+  });
+
+  $('ask-ben-no-btn').addEventListener('click', () => {
+    pendingBeneficiaryCandidate = null;
+    $('ask-beneficiary-modal').classList.add('hidden');
+  });
+
+  $('ask-ben-yes-btn').addEventListener('click', () => {
+    if (pendingBeneficiaryCandidate) {
+      if (!Array.isArray(state.beneficiaries)) state.beneficiaries = [];
+      state.beneficiaries.push({
+        id: uid('ben'),
+        ...pendingBeneficiaryCandidate
+      });
+      saveState(state);
+      renderAll();
+      showToast(`Beneficiario "${pendingBeneficiaryCandidate.name}" agregado`);
+      pendingBeneficiaryCandidate = null;
+    }
+    $('ask-beneficiary-modal').classList.add('hidden');
   });
 
   // Filters
@@ -854,7 +1308,7 @@ function bindEvents() {
   $('budget-month-input').addEventListener('change', renderBudgetsTab);
   $('reports-month-input').addEventListener('change', renderReportsTab);
 
-  // Gestión
+  // Gestión: Moneda & Tasas
   $('base-currency-select').addEventListener('change', e => {
     state.baseCurrency = e.target.value;
     saveState(state);
@@ -872,7 +1326,7 @@ function bindEvents() {
       saveState(state);
       renderAll();
       showToast('Tasas de cambio actualizadas en vivo');
-    } catch (err) {
+    } catch {
       showToast('No se pudieron obtener tasas en vivo; usando caché local', 'error');
     } finally {
       btn.disabled = false;
@@ -892,6 +1346,7 @@ function bindEvents() {
     showToast('Tasas manuales guardadas');
   });
 
+  // Categoría (sin ícono)
   $('add-category-btn').addEventListener('click', () => openCategoryModal());
   $('category-form').addEventListener('submit', e => {
     e.preventDefault();
@@ -903,7 +1358,6 @@ function bindEvents() {
     const payload = {
       id: id || uid('cat'),
       name: $('cat-name').value.trim(),
-      icon: $('cat-icon').value.trim() || '🏷️',
       type: $('cat-type').value,
       subcategories: subs
     };
@@ -919,12 +1373,48 @@ function bindEvents() {
     showToast('Categoría guardada');
   });
 
+  // Beneficiarios (sin ícono, con categoría y subcategoría por defecto)
+  $('add-beneficiary-btn').addEventListener('click', () => openBeneficiaryModal());
+  $('ben-default-category').addEventListener('change', () => populateBeneficiaryModalSubcategories());
+  $('beneficiary-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const id = $('ben-id').value;
+    const name = $('ben-name').value.trim();
+    if (!name) return;
+    if (!Array.isArray(state.beneficiaries)) state.beneficiaries = [];
+
+    const duplicate = state.beneficiaries.some(
+      b => b.name.toLowerCase() === name.toLowerCase() && b.id !== id
+    );
+    if (duplicate) {
+      showToast('Ya existe un beneficiario con ese nombre', 'error');
+      return;
+    }
+
+    const payload = {
+      id: id || uid('ben'),
+      name,
+      defaultCategoryId: $('ben-default-category').value,
+      defaultSubcategory: $('ben-default-subcategory').value
+    };
+    if (id) {
+      const idx = state.beneficiaries.findIndex(b => b.id === id);
+      if (idx !== -1) state.beneficiaries[idx] = payload;
+    } else {
+      state.beneficiaries.push(payload);
+    }
+    saveState(state);
+    $('beneficiary-modal').classList.add('hidden');
+    renderAll();
+    showToast(id ? 'Beneficiario actualizado' : 'Beneficiario creado');
+  });
+
   // Export JSON / CSV
   $('export-json-btn').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `finadmin-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `finadmin-respaldo-${todayStr()}.json`;
     a.click();
     showToast('Respaldo JSON descargado');
   });
@@ -934,7 +1424,7 @@ function bindEvents() {
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `finadmin-movimientos-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `finadmin-movimientos-${todayStr()}.csv`;
     a.click();
     showToast('Archivo CSV exportado');
   });
@@ -944,7 +1434,10 @@ function bindEvents() {
     try {
       const parsed = JSON.parse(raw);
       if (!parsed.accounts || !parsed.transactions) throw new Error('Estructura inválida');
-      state = parsed;
+      state = {
+        ...parsed,
+        beneficiaries: Array.isArray(parsed.beneficiaries) ? parsed.beneficiaries : []
+      };
       saveState(state);
       renderAll();
       showToast('Base de datos importada correctamente');
@@ -967,120 +1460,33 @@ function bindEvents() {
     importJsonData(raw);
   });
 
-  // Risk Zone (Double confirmation)
-  $('load-demo-btn').addEventListener('click', () => {
-    if (!confirm('¿Cargar datos de demostración? Esto reemplazará tus datos actuales.')) return;
-    if (!confirm('Confirmación final: ¿Seguro que deseas sobrescribir con datos demo?')) return;
-    state = createDemoState();
-    saveState(state);
-    renderAll();
-    showToast('Datos de demostración cargados');
-  });
-
-  $('clear-all-btn').addEventListener('click', () => {
-    if (!confirm('⚠️ ¿Borrar TODO el historial, cuentas y presupuestos?')) return;
-    if (!confirm('Última advertencia: Esta acción no se puede deshacer. ¿Continuar?')) return;
-    state = clearAllState();
-    renderAll();
-    showToast('Historial borrado por completo', 'info');
-  });
-}
-
-// Init
-document.addEventListener('DOMContentLoaded', () => {
-  bindEvents();
-  initAuth();
-});
-
-// ================= EXTENSIONES: REPORTE PDF E IMPORTADOR CSV/EXCEL =================
-let extImportedRows = [];
-let extImportedHeaders = [];
-
-function extGeneratePDF() {
-  if (typeof window.html2pdf === 'undefined') {
-    showToast('Cargando librería PDF, intenta en un segundo...', 'info');
-    return;
-  }
-  const base = state.baseCurrency;
-  const month = $('reports-month-input').value || currentMonthStr();
-  const accMap = Object.fromEntries(state.accounts.map(a => [a.id, a]));
-  const catMap = Object.fromEntries(state.categories.map(c => [c.id, c]));
-  let inc = 0, exp = 0;
-  const cats = {};
-
-  state.transactions.forEach(tx => {
-    if (tx.status === 'void' || tx.type === 'transfer' || (tx.date || '').slice(0, 7) !== month) return;
-    const curr = accMap[tx.sourceAccountId]?.currency || base;
-    const val = convertCurrency(tx.amount, curr, base, state.rates);
-    if (tx.type === 'income') inc += val;
-    else if (tx.type === 'expense') {
-      exp += val;
-      const k = catMap[tx.categoryId]?.name || 'Sin categoría';
-      cats[k] = (cats[k] || 0) + val;
-    }
-  });
-
-  const catHtml = Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([n, v]) =>
-    `<tr><td style="padding:7px;border-bottom:1px solid #e2e8f0;">${n}</td><td style="padding:7px;border-bottom:1px solid #e2e8f0;text-align:right;color:#dc2626;font-weight:700;">${formatCurrency(v, base)}</td></tr>`
-  ).join('') || '<tr><td colspan="2" style="padding:10px;text-align:center;">Sin gastos en este mes</td></tr>';
-
-  const box = document.createElement('div');
-  box.style.cssText = 'font-family:Arial,sans-serif;color:#0f172a;background:#fff;padding:24px;';
-  box.innerHTML = `
-    <div style="border-bottom:3px solid #10b981;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;">
-      <div><strong style="font-size:22px;">Fin<span style="color:#10b981;">Admin</span></strong><div style="font-size:10px;color:#64748b;">REPORTE FINANCIERO EJECUTIVO</div></div>
-      <div style="text-align:right;font-size:12px;">Período: <strong>${month}</strong><br>Moneda: <strong>${base}</strong></div>
-    </div>
-    <p style="font-size:13px;"><strong>Ingresos:</strong> ${formatCurrency(inc, base)} &nbsp;|&nbsp; <strong>Gastos:</strong> ${formatCurrency(exp, base)} &nbsp;|&nbsp; <strong>Balance:</strong> ${formatCurrency(inc - exp, base)}</p>
-    <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:12px;">
-      <thead><tr style="background:#0f172a;color:#fff;"><th style="padding:8px;text-align:left;">Categoría</th><th style="padding:8px;text-align:right;">Total (${base})</th></tr></thead>
-      <tbody>${catHtml}</tbody>
-    </table>`;
-
-  window.html2pdf().set({ margin: 10, filename: `FinAdmin-${month}.pdf`, html2canvas: { scale: 2 } }).from(box).save();
-  showToast('Descargando Reporte PDF...');
-}
-
-function extParseNum(v) {
-  if (typeof v === 'number') return v;
-  let s = String(v || '').replace(/[^\d.,\-]/g, '').trim();
-  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-  else if (s.includes(',')) s = s.split(',').pop().length === 2 ? s.replace(',', '.') : s.replace(/,/g, '');
-  return parseFloat(s) || 0;
-}
-
-function extParseDate(v) {
-  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
-  const s = String(v || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  const d = new Date(s);
-  return !isNaN(d) ? d.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  $('download-pdf-btn')?.addEventListener('click', extGeneratePDF);
-
-  $('open-import-spreadsheet-btn')?.addEventListener('click', () => {
-    if (!state.accounts.length) return showToast('Crea una cuenta primero', 'error');
+  // Import CSV / Excel (SheetJS)
+  $('open-import-spreadsheet-btn').addEventListener('click', () => {
+    if (!state.accounts.length) return showToast('Crea una cuenta en Gestión primero', 'error');
     $('import-spreadsheet-file').click();
   });
 
-  $('import-spreadsheet-file')?.addEventListener('change', e => {
+  $('import-spreadsheet-file').addEventListener('change', e => {
     const file = e.target.files[0];
-    if (!file || typeof window.XLSX === 'undefined') return;
+    if (!file) return;
+    if (typeof window.XLSX === 'undefined') {
+      return showToast('Cargando librería Excel/CSV, intenta en un segundo...', 'info');
+    }
     const reader = new FileReader();
     reader.onload = ev => {
       const wb = window.XLSX.read(new Uint8Array(ev.target.result), { type: 'array', cellDates: true });
-      const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }).filter(r => r.some(c => String(c).trim() !== ''));
+      const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' })
+        .filter(r => r.some(c => String(c).trim() !== ''));
       if (rows.length < 2) return showToast('Archivo sin datos válidos', 'error');
+
       extImportedHeaders = rows[0].map((h, i) => String(h).trim() || `Col ${i + 1}`);
       extImportedRows = rows.slice(1);
 
       $('import-file-info').textContent = `${file.name} · ${extImportedRows.length} filas detectadas`;
-      $('import-preview-head').innerHTML = `<tr>${extImportedHeaders.map(h => `<th>${h}</th>`).join('')}</tr>`;
-      $('import-preview-body').innerHTML = extImportedRows.slice(0, 5).map(r => `<tr>${extImportedHeaders.map((_, i) => `<td>${r[i] instanceof Date ? r[i].toISOString().slice(0, 10) : (r[i] ?? '')}</td>`).join('')}</tr>`).join('');
+      $('import-preview-head').innerHTML = `<tr>${extImportedHeaders.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr>`;
+      $('import-preview-body').innerHTML = extImportedRows.slice(0, 5)
+        .map(r => `<tr>${extImportedHeaders.map((_, i) => `<td>${escapeHtml(r[i] instanceof Date ? r[i].toISOString().slice(0, 10) : (r[i] ?? ''))}</td>`).join('')}</tr>`)
+        .join('');
 
       const accSel = $('map-target-account');
       accSel.innerHTML = '';
@@ -1107,7 +1513,7 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.readAsArrayBuffer(file);
   });
 
-  $('confirm-import-spreadsheet-btn')?.addEventListener('click', () => {
+  $('confirm-import-spreadsheet-btn').addEventListener('click', () => {
     const accId = $('map-target-account').value;
     const status = $('map-default-status').value || 'reconciled';
     const dIdx = Number($('map-col-date').value);
@@ -1117,25 +1523,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const crIdx = Number($('map-col-credit').value);
     const dbIdx = Number($('map-col-debit').value);
 
-    if (dIdx < 0 || (aIdx < 0 && crIdx < 0 && dbIdx < 0)) return showToast('Selecciona Fecha y Monto (o Crédito/Débito)', 'error');
+    if (dIdx < 0 || (aIdx < 0 && crIdx < 0 && dbIdx < 0)) {
+      return showToast('Selecciona Fecha y Monto (o Crédito/Débito)', 'error');
+    }
 
     let added = 0;
     extImportedRows.forEach(r => {
-      let type = 'expense', amt = 0;
+      let type = 'expense';
+      let amt = 0;
       if (crIdx >= 0 || dbIdx >= 0) {
         const cr = crIdx >= 0 ? Math.abs(extParseNum(r[crIdx])) : 0;
         const db = dbIdx >= 0 ? Math.abs(extParseNum(r[dbIdx])) : 0;
-        if (cr > 0) { type = 'income'; amt = cr; } else if (db > 0) { type = 'expense'; amt = db; }
+        if (cr > 0) { type = 'income'; amt = cr; }
+        else if (db > 0) { type = 'expense'; amt = db; }
       } else {
         const v = extParseNum(r[aIdx]);
-        if (v > 0) { type = 'income'; amt = v; } else if (v < 0) { type = 'expense'; amt = Math.abs(v); }
+        if (v > 0) { type = 'income'; amt = v; }
+        else if (v < 0) { type = 'expense'; amt = Math.abs(v); }
       }
       if (amt <= 0) return;
 
       const catName = cIdx >= 0 ? String(r[cIdx] || '').toLowerCase().trim() : '';
       const cat = state.categories.find(c => c.name.toLowerCase() === catName) || state.categories.find(c => c.type === type);
 
-      state.transactions.unshift({
+      state.transactions.push({
         id: uid('tx'),
         type,
         sourceAccountId: accId,
@@ -1153,11 +1564,76 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     if (!added) return showToast('No se hallaron montos válidos', 'error');
+    state.transactions = sortByDateDesc(state.transactions);
     saveState(state);
     $('import-spreadsheet-modal').classList.add('hidden');
     $('import-spreadsheet-file').value = '';
     renderAll();
     showToast(`¡${added} movimientos importados!`);
   });
-});
 
+  // Import Money Manager EX (.mmb / .db / .sqlite)
+  $('open-import-mmb-btn').addEventListener('click', () => {
+    $('import-mmb-file').click();
+  });
+
+  $('import-mmb-file').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async ev => {
+      try {
+        showToast('Leyendo base de datos MMEX (.mmb)...', 'info');
+        const { nextState, summary } = await importMMEXDatabase(ev.target.result, state);
+        nextState.transactions = sortByDateDesc(nextState.transactions);
+        state = nextState;
+        saveState(state);
+        renderAll();
+        const skippedMsg = summary.skipped ? ` (${summary.skipped} duplicados omitidos)` : '';
+        showToast(
+          `MMEX importado: +${summary.accounts} cuentas, +${summary.categories} categorías, +${summary.beneficiaries} beneficiarios, +${summary.transactions} movimientos${skippedMsg}.`
+        );
+      } catch (err) {
+        showToast(err.message || 'Error al leer archivo .mmb', 'error');
+      } finally {
+        $('import-mmb-file').value = '';
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+
+  // PDF Report
+  $('download-pdf-btn').addEventListener('click', () => {
+    try {
+      const selectedMonth = $('reports-month-input').value || currentMonthStr();
+      generateExecutivePDFReport(state, selectedMonth);
+      showToast('Descargando Reporte PDF...');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Risk Zone (Double confirmation)
+  $('load-demo-btn').addEventListener('click', () => {
+    if (!confirm('¿Cargar datos de demostración? Esto reemplazará tus datos actuales.')) return;
+    if (!confirm('Confirmación final: ¿Seguro que deseas sobrescribir con datos demo?')) return;
+    state = createDemoState();
+    saveState(state);
+    renderAll();
+    showToast('Datos de demostración cargados');
+  });
+
+  $('clear-all-btn').addEventListener('click', () => {
+    if (!confirm('⚠️ ¿Borrar TODO el historial, cuentas, beneficiarios y presupuestos?')) return;
+    if (!confirm('Última advertencia: Esta acción no se puede deshacer. ¿Continuar?')) return;
+    state = clearAllState();
+    renderAll();
+    showToast('Historial borrado por completo', 'info');
+  });
+}
+
+// Init
+document.addEventListener('DOMContentLoaded', () => {
+  bindEvents();
+  initAuth();
+});

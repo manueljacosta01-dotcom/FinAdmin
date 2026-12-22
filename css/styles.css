@@ -350,6 +350,30 @@ textarea:focus {
   padding: 0 12px;
 }
 
+.password-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  padding: 6px 10px;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+
+.password-rules .rule-ok {
+  color: var(--emerald);
+  font-weight: 600;
+}
+
+.auth-btn-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* TOPBAR & NAVIGATION */
 .topbar {
   background-color: var(--bg-surface);
@@ -372,8 +396,34 @@ textarea:focus {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.netlify-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: #5EEAD4;
+  background-color: rgba(20, 184, 166, 0.1);
+  border: 1px solid rgba(20, 184, 166, 0.3);
+  transition: all var(--transition);
+}
+
+.netlify-pill:hover {
+  background-color: rgba(20, 184, 166, 0.22);
+  color: #FFFFFF;
+}
+
+.netlify-dot {
+  color: #2DD4BF;
+  font-size: 0.7rem;
 }
 
 .status-badge {
@@ -795,6 +845,22 @@ textarea:focus {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+.date-selector-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.future-notice {
+  background-color: var(--amber-soft);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #FDE68A;
+  padding: 10px 14px;
+  border-radius: var(--radius-input);
+  font-size: 0.83rem;
+  margin-bottom: 14px;
 }
 
 /* MOVIMIENTOS */
@@ -1279,6 +1345,6 @@ textarea:focus {
 }
 
 .toast-container {
-  bottom: 72px !important;
-  z-index: 99999 !important;
+  bottom: 24px;
+  z-index: 99999;
 }

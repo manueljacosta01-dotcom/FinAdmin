@@ -1,24 +1,45 @@
 import { DEFAULT_RATES } from './currency.js';
 import { pushCloudState } from './supabase.js';
 
-
 const STORAGE_KEY = 'finadmin_state_v1';
 
 export function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export function todayStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function isFutureTransaction(tx) {
+  return Boolean(tx && tx.date && tx.date > todayStr());
+}
+
+export function isTransactionActive(tx) {
+  return Boolean(tx && tx.status !== 'void' && !isFutureTransaction(tx));
+}
+
 function getRelativeDate(daysOffset = 0) {
   const d = new Date();
   d.setDate(d.getDate() + daysOffset);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function getMonthDate(monthsAgo, day = 15) {
   const d = new Date();
   d.setMonth(d.getMonth() - monthsAgo);
   d.setDate(Math.min(day, 28));
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
 }
 
 export function createDemoState() {
@@ -31,18 +52,25 @@ export function createDemoState() {
   ];
 
   const categories = [
-    { id: 'cat_food', name: 'Alimentación', icon: '🍔', type: 'expense', subcategories: ['Supermercado', 'Restaurantes', 'Café'] },
-    { id: 'cat_home', name: 'Vivienda y Servicios', icon: '🏠', type: 'expense', subcategories: ['Alquiler', 'Electricidad', 'Internet'] },
-    { id: 'cat_trans', name: 'Transporte', icon: '🚗', type: 'expense', subcategories: ['Combustible', 'Mantenimiento', 'Peajes'] },
-    { id: 'cat_tech', name: 'Software y SaaS', icon: '💻', type: 'expense', subcategories: ['Nube', 'Suscripciones', 'Dominios'] },
-    { id: 'cat_health', name: 'Salud', icon: '🩺', type: 'expense', subcategories: ['Farmacia', 'Seguro Médico'] },
-    { id: 'cat_salary', name: 'Salario / Nómina', icon: '💼', type: 'income', subcategories: ['Sueldo Base', 'Bonos'] },
-    { id: 'cat_biz', name: 'Consultoría / Ventas', icon: '🚀', type: 'income', subcategories: ['Proyectos SaaS', 'Asesoría'] },
-    { id: 'cat_div', name: 'Rendimientos', icon: '📈', type: 'income', subcategories: ['Dividendos', 'Intereses'] }
+    { id: 'cat_food', name: 'Alimentación', type: 'expense', subcategories: ['Supermercado', 'Restaurantes', 'Café'] },
+    { id: 'cat_home', name: 'Vivienda y Servicios', type: 'expense', subcategories: ['Alquiler', 'Electricidad', 'Internet'] },
+    { id: 'cat_trans', name: 'Transporte', type: 'expense', subcategories: ['Combustible', 'Mantenimiento', 'Peajes'] },
+    { id: 'cat_tech', name: 'Software y SaaS', type: 'expense', subcategories: ['Nube', 'Suscripciones', 'Dominios'] },
+    { id: 'cat_health', name: 'Salud', type: 'expense', subcategories: ['Farmacia', 'Seguro Médico'] },
+    { id: 'cat_salary', name: 'Salario / Nómina', type: 'income', subcategories: ['Sueldo Base', 'Bonos'] },
+    { id: 'cat_biz', name: 'Consultoría / Ventas', type: 'income', subcategories: ['Proyectos SaaS', 'Asesoría'] },
+    { id: 'cat_div', name: 'Rendimientos', type: 'income', subcategories: ['Dividendos', 'Intereses'] }
+  ];
+
+  const beneficiaries = [
+    { id: 'ben_techcorp', name: 'TechCorp Dominicana', defaultCategoryId: 'cat_salary', defaultSubcategory: 'Sueldo Base' },
+    { id: 'ben_super', name: 'Supermercado Nacional', defaultCategoryId: 'cat_food', defaultSubcategory: 'Supermercado' },
+    { id: 'ben_inmob', name: 'Inmobiliaria Central', defaultCategoryId: 'cat_home', defaultSubcategory: 'Alquiler' },
+    { id: 'ben_shell', name: 'Estación Shell', defaultCategoryId: 'cat_trans', defaultSubcategory: 'Combustible' },
+    { id: 'ben_netlify', name: 'Netlify & Supabase', defaultCategoryId: 'cat_tech', defaultSubcategory: 'Nube' }
   ];
 
   const transactions = [
-    // Mes actual
     { id: uid('tx'), type: 'income', sourceAccountId: 'acc_bhd_dop', destAccountId: null, amount: 125000, receivedAmount: null, categoryId: 'cat_salary', subcategory: 'Sueldo Base', payee: 'TechCorp Dominicana', date: getRelativeDate(-10), status: 'reconciled', note: 'Nómina quincenal' },
     { id: uid('tx'), type: 'income', sourceAccountId: 'acc_sav_usd', destAccountId: null, amount: 850, receivedAmount: null, categoryId: 'cat_biz', subcategory: 'Proyectos SaaS', payee: 'Cliente Internacional NY', date: getRelativeDate(-6), status: 'reconciled', note: 'Factura #1042' },
     { id: uid('tx'), type: 'expense', sourceAccountId: 'acc_bhd_dop', destAccountId: null, amount: 32000, receivedAmount: null, categoryId: 'cat_home', subcategory: 'Alquiler', payee: 'Inmobiliaria Central', date: getRelativeDate(-8), status: 'reconciled', note: 'Renta mensual' },
@@ -83,6 +111,7 @@ export function createDemoState() {
     rates: { ...DEFAULT_RATES },
     accounts,
     categories,
+    beneficiaries,
     transactions,
     budgets,
     recurring
@@ -103,6 +132,7 @@ export function loadState() {
       rates: parsed.rates || { ...DEFAULT_RATES },
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
       categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+      beneficiaries: Array.isArray(parsed.beneficiaries) ? parsed.beneficiaries : [],
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
       budgets: parsed.budgets || {},
       recurring: Array.isArray(parsed.recurring) ? parsed.recurring : []
@@ -112,8 +142,17 @@ export function loadState() {
   }
 }
 
-export function saveState(state) {
+export function saveLocalStateOnly(state) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+export function resetLocalStorageState() {
+  localStorage.removeItem(STORAGE_KEY);
+}
+
+export function saveState(state) {
+  saveLocalStateOnly(state);
+  pushCloudState(state).catch(() => {});
 }
 
 export function clearAllState() {
@@ -122,9 +161,10 @@ export function clearAllState() {
     rates: { ...DEFAULT_RATES },
     accounts: [],
     categories: [
-      { id: 'cat_food', name: 'Alimentación', icon: '🍔', type: 'expense', subcategories: ['Supermercado', 'Restaurantes'] },
-      { id: 'cat_salary', name: 'Salario', icon: '💼', type: 'income', subcategories: ['Sueldo'] }
+      { id: 'cat_food', name: 'Alimentación', type: 'expense', subcategories: ['Supermercado', 'Restaurantes'] },
+      { id: 'cat_salary', name: 'Salario', type: 'income', subcategories: ['Sueldo'] }
     ],
+    beneficiaries: [],
     transactions: [],
     budgets: {},
     recurring: []
